@@ -53,6 +53,9 @@ class Probe:
             f"{BASE_URL}/1/appliances", headers=self._headers, allow_redirects=False
         ) as response:
             appliances = await response.json()
+        ids = [a.get("id") for a in appliances]
+        if len(set(ids)) != len(ids):
+            raise SystemExit("The appliance list has duplicate ids. Not touching anything.")
         # The first read picks the target. Later reads must find the same one:
         # switching to another unit would apply one unit's settings to the other.
         aircon: dict[str, Any] | None = next(

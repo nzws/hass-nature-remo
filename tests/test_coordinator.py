@@ -588,3 +588,51 @@ async def test_queued_preset_is_checked_against_the_latest_buttons(
 
     assert calls(aioclient_mock, LIGHT) == []
     assert calls(aioclient_mock, tv_url) == []
+
+
+async def test_poll_with_an_id_shared_by_a_device_and_an_appliance_fails(
+    ready: NatureRemoCoordinator, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """One id must identify one thing, or a listed device looks deleted."""
+    before = ready.data
+    appliances = all_appliances()
+    appliances[0]["id"] = "device-2"
+    aioclient_mock.get(DEVICES, json=load_fixture("devices"))
+    aioclient_mock.get(APPLIANCES, json=appliances)
+
+    await ready.async_refresh()
+
+    assert ready.data is before
+    assert isinstance(ready.last_exception, UpdateFailed)
+    assert ready.connection_state is ConnectionState.UNREACHABLE
+
+
+async def test_poll_with_a_signal_id_on_two_appliances_fails(
+    ready: NatureRemoCoordinator, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Otherwise a button shown on one appliance would send the other's signal."""
+    before = ready.data
+    appliances = all_appliances()
+    tv = next(a for a in appliances if a["id"] == "appliance-tv-1")
+    tv["signals"][0]["id"] = "signal-1"
+    aioclient_mock.get(DEVICES, json=load_fixture("devices"))
+    aioclient_mock.get(APPLIANCES, json=appliances)
+
+    await ready.async_refresh()
+
+    assert ready.data is before
+    assert isinstance(ready.last_exception, UpdateFailed)
+
+
+async def test_write_response_with_a_colliding_signal_id_is_not_published(
+    ready: NatureRemoCoordinator, aioclient_mock: AiohttpClientMocker
+) -> None:
+    answer = aircon_with(temp="23")
+    answer["signals"] = [{"id": "signal-1", "name": "x", "image": "i"}]
+    aioclient_mock.post(AIRCON, json=answer)
+
+    with pytest.raises(HomeAssistantError) as excinfo:
+        await ready.async_update_aircon("appliance-ac-1", set_temperature("23"))
+
+    assert excinfo.value.translation_key == "cannot_connect"
+    assert aircon_settings(ready).temperature == "22"

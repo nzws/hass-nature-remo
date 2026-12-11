@@ -159,7 +159,10 @@ does no further defensive checking. Parsing is tolerant: unknown keys are
 ignored, an appliance of any other type keeps its learned signals and nothing
 else, and a malformed single appliance does not fail the whole refresh. A list
 element without an id does fail the whole response: dropping it would make
-something the API still lists look deleted.
+something the API still lists look deleted. The same holds for duplicate ids,
+for an id shared by a device and an appliance, and for a signal id that
+appears on two appliances: a snapshot is published only when every id
+identifies exactly one thing.
 
 The parse result keeps two things apart: the set of ids present in the raw
 response, and the appliances that parsed. An appliance that is present but

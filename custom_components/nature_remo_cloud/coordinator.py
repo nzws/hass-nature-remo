@@ -29,6 +29,7 @@ from .api.errors import (
 from .api.models import (
     AirConAppliance,
     Appliance,
+    ApplianceBase,
     ChoiceExtra,
     LightAppliance,
     RemoDevice,
@@ -59,6 +60,29 @@ class Snapshot:
 
     devices: Mapping[str, RemoDevice]
     appliances: Mapping[str, Appliance]
+
+    @classmethod
+    def build(cls, devices: Iterable[RemoDevice], appliances: Iterable[Appliance]) -> Snapshot:
+        """Build a snapshot in which every id identifies exactly one thing.
+
+        Raises ValueError otherwise. Devices and appliances share one id space
+        in the device registry, and a signal id decides which signal a button
+        sends, so a collision would remove a device that is still listed or
+        make a button on one appliance operate another.
+        """
+        device_map = {device.id: device for device in devices}
+        appliance_map = {appliance.id: appliance for appliance in appliances}
+        if device_map.keys() & appliance_map.keys():
+            raise ValueError("a device and an appliance share an id")
+        signal_ids = [
+            signal.id
+            for appliance in appliance_map.values()
+            if isinstance(appliance, ApplianceBase)
+            for signal in appliance.signals
+        ]
+        if len(set(signal_ids)) != len(signal_ids):
+            raise ValueError("two signals share an id")
+        return cls(MappingProxyType(device_map), MappingProxyType(appliance_map))
 
 
 class Memory(TypedDict):
@@ -237,12 +261,14 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
                 _LOGGER.debug("Skipping poll to keep requests for commands and other clients")
                 return self.data
 
+            try:
+                snapshot = Snapshot.build(devices, appliances)
+            except ValueError as err:
+                self._set_state(ConnectionState.UNREACHABLE)
+                raise UpdateFailed(f"inconsistent response: {err}") from err
             await self._remember(appliances)
             self.connection_state = ConnectionState.OK
-            return Snapshot(
-                devices=MappingProxyType({device.id: device for device in devices}),
-                appliances=MappingProxyType({appliance.id: appliance for appliance in appliances}),
-            )
+            return snapshot
 
     async def _poll[T](
         self, request: Callable[[], Awaitable[T]], priority: Priority, *, upcoming: int
@@ -371,10 +397,15 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
         async_set_updated_data is avoided on purpose: it restarts the polling
         timer, and a steady stream of commands would starve the sensors.
         """
-        self.data = replace(
-            self.data,
-            appliances=MappingProxyType({**self.data.appliances, appliance.id: appliance}),
-        )
+        try:
+            self.data = Snapshot.build(
+                self.data.devices.values(),
+                {**self.data.appliances, appliance.id: appliance}.values(),
+            )
+        except ValueError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="cannot_connect"
+            ) from err
         self.connection_state = ConnectionState.OK
         self.async_update_listeners()
 
