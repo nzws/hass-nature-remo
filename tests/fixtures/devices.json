@@ -1,0 +1,48 @@
+[
+  {
+    "name": "Remo 1",
+    "id": "device-1",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "mac_address": "00:00:5e:00:53:01",
+    "bt_mac_address": "00:00:5e:00:54:01",
+    "serial_number": "SERIAL0001",
+    "firmware_version": "Nature-2W3/2.2.0",
+    "temperature_offset": 0,
+    "humidity_offset": 0,
+    "newest_events": {
+      "hu": {
+        "val": 57,
+        "created_at": "2026-01-01T00:00:00Z"
+      },
+      "te": {
+        "val": 26.3,
+        "created_at": "2026-01-01T00:00:00Z"
+      }
+    },
+    "online": true,
+    "bridged_devices_limit": 20,
+    "commissionee_fabrics_limit": 8,
+    "auto_sem_available": true,
+    "slowstart_aircon_available": true
+  },
+  {
+    "name": "Remo 2",
+    "id": "device-2",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "mac_address": "00:00:5e:00:53:02",
+    "serial_number": "SERIAL0002",
+    "firmware_version": "Remo-mini/2.0.62-gf5b5d27",
+    "temperature_offset": 0,
+    "humidity_offset": 0,
+    "newest_events": {
+      "te": {
+        "val": 28.8,
+        "created_at": "2026-01-01T00:00:00Z"
+      }
+    },
+    "auto_sem_available": false,
+    "slowstart_aircon_available": false
+  }
+]

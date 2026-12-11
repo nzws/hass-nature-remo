@@ -1,0 +1,164 @@
+[
+  {
+    "id": "appliance-light-1",
+    "device": {
+      "name": "Remo 1",
+      "id": "device-1",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "mac_address": "00:00:5e:00:53:01",
+      "bt_mac_address": "00:00:5e:00:54:01",
+      "serial_number": "SERIAL0001",
+      "firmware_version": "Nature-2W3/2.2.0",
+      "temperature_offset": 0,
+      "humidity_offset": 0
+    },
+    "model": null,
+    "type": "LIGHT",
+    "nickname": "LIGHT appliance 1",
+    "image": "ico_light",
+    "settings": null,
+    "aircon": null,
+    "signals": [],
+    "light": {
+      "buttons": [
+        {
+          "name": "on",
+          "image": "ico_on",
+          "label": "on"
+        },
+        {
+          "name": "off",
+          "image": "ico_off",
+          "label": "off"
+        },
+        {
+          "name": "on-100",
+          "image": "ico_on_100",
+          "label": "on-100"
+        },
+        {
+          "name": "night",
+          "image": "ico_night",
+          "label": "night"
+        },
+        {
+          "name": "bright-up",
+          "image": "ico_bright_up",
+          "label": "bright-up"
+        },
+        {
+          "name": "bright-down",
+          "image": "ico_bright_down",
+          "label": "bright-down"
+        }
+      ],
+      "state": {
+        "brightness": "100",
+        "power": "off",
+        "last_button": "off"
+      }
+    }
+  },
+  {
+    "id": "appliance-light-2",
+    "device": {
+      "name": "Remo 1",
+      "id": "device-1",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "mac_address": "00:00:5e:00:53:01",
+      "bt_mac_address": "00:00:5e:00:54:01",
+      "serial_number": "SERIAL0001",
+      "firmware_version": "Nature-2W3/2.2.0",
+      "temperature_offset": 0,
+      "humidity_offset": 0
+    },
+    "model": null,
+    "type": "LIGHT",
+    "nickname": "LIGHT appliance 2",
+    "image": "ico_light",
+    "settings": null,
+    "aircon": null,
+    "signals": [],
+    "light": {
+      "buttons": [
+        {
+          "name": "onoff",
+          "image": "ico_onoff",
+          "label": "onoff"
+        }
+      ],
+      "state": {
+        "brightness": "100",
+        "power": "off",
+        "last_button": ""
+      }
+    }
+  },
+  {
+    "id": "appliance-tv-1",
+    "device": {
+      "name": "Remo 1",
+      "id": "device-1",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "mac_address": "00:00:5e:00:53:01",
+      "bt_mac_address": "00:00:5e:00:54:01",
+      "serial_number": "SERIAL0001",
+      "firmware_version": "Nature-2W3/2.2.0",
+      "temperature_offset": 0,
+      "humidity_offset": 0
+    },
+    "model": null,
+    "type": "TV",
+    "nickname": "TV appliance 1",
+    "image": "ico_tv",
+    "settings": null,
+    "aircon": null,
+    "signals": [
+      {
+        "id": "signal-tv-1",
+        "name": "Subtitles",
+        "image": "ico_io"
+      }
+    ],
+    "tv": {
+      "buttons": [
+        {
+          "name": "power",
+          "image": "ico_power",
+          "label": "power"
+        },
+        {
+          "name": "vol-up",
+          "image": "ico_vol_up",
+          "label": "vol-up"
+        },
+        {
+          "name": "vol-down",
+          "image": "ico_vol_down",
+          "label": "vol-down"
+        },
+        {
+          "name": "ch-up",
+          "image": "ico_ch_up",
+          "label": "ch-up"
+        },
+        {
+          "name": "ch-down",
+          "image": "ico_ch_down",
+          "label": "ch-down"
+        },
+        {
+          "name": "mute",
+          "image": "ico_mute",
+          "label": "mute"
+        }
+      ],
+      "state": {
+        "input": "t"
+      }
+    }
+  }
+]

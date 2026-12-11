@@ -1,0 +1,468 @@
+[
+  {
+    "id": "appliance-ac-1",
+    "type": "AC",
+    "nickname": "AC appliance 1",
+    "image": "ico_ac_1",
+    "device": {
+      "name": "Remo 1",
+      "id": "device-1",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "mac_address": "00:00:5e:00:53:01",
+      "bt_mac_address": "00:00:5e:00:54:01",
+      "serial_number": "SERIAL0001",
+      "firmware_version": "Nature-2W3/2.2.0",
+      "temperature_offset": 0,
+      "humidity_offset": 0
+    },
+    "model": {
+      "id": "model-1",
+      "country": "JP",
+      "manufacturer": "Daikin",
+      "remote_name": "arc472a114",
+      "series": "",
+      "name": "Daikin AC 097",
+      "image": "ico_ac_1"
+    },
+    "settings": {
+      "temp": "22",
+      "temp_unit": "c",
+      "mode": "warm",
+      "vol": "auto",
+      "dir": "auto",
+      "dirh": "auto",
+      "button": "",
+      "updated_at": "2026-01-01T00:00:00Z"
+    },
+    "aircon": {
+      "range": {
+        "modes": {
+          "auto": {
+            "temp": [
+              "-8",
+              "-7.5",
+              "-7",
+              "-6.5",
+              "-6",
+              "-5.5",
+              "-5",
+              "-4.5",
+              "-4",
+              "-3.5",
+              "-3",
+              "-2.5",
+              "-2",
+              "-1.5",
+              "-1",
+              "-0.5",
+              "0",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "2.5",
+              "3",
+              "3.5",
+              "4",
+              "4.5",
+              "5",
+              "5.5",
+              "6",
+              "6.5",
+              "7",
+              "7.5",
+              "8"
+            ],
+            "dir": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "auto",
+              "swing"
+            ],
+            "dirh": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "auto",
+              "swing"
+            ],
+            "vol": [
+              "1",
+              "auto"
+            ]
+          },
+          "blow": {
+            "temp": [
+              ""
+            ],
+            "dir": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "swing"
+            ],
+            "dirh": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "auto",
+              "swing"
+            ],
+            "vol": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "auto"
+            ]
+          },
+          "cool": {
+            "temp": [
+              "18",
+              "18.5",
+              "19",
+              "19.5",
+              "20",
+              "20.5",
+              "21",
+              "21.5",
+              "22",
+              "22.5",
+              "23",
+              "23.5",
+              "24",
+              "24.5",
+              "25",
+              "25.5",
+              "26",
+              "26.5",
+              "27",
+              "27.5",
+              "28",
+              "28.5",
+              "29",
+              "29.5",
+              "30",
+              "30.5",
+              "31",
+              "31.5",
+              "32"
+            ],
+            "dir": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "auto",
+              "swing"
+            ],
+            "dirh": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "auto",
+              "swing"
+            ],
+            "vol": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "auto"
+            ]
+          },
+          "dry": {
+            "temp": [
+              ""
+            ],
+            "dir": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "auto",
+              "swing"
+            ],
+            "dirh": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "auto",
+              "swing"
+            ],
+            "vol": [
+              ""
+            ]
+          },
+          "warm": {
+            "temp": [
+              "14",
+              "14.5",
+              "15",
+              "15.5",
+              "16",
+              "16.5",
+              "17",
+              "17.5",
+              "18",
+              "18.5",
+              "19",
+              "19.5",
+              "20",
+              "20.5",
+              "21",
+              "21.5",
+              "22",
+              "22.5",
+              "23",
+              "23.5",
+              "24",
+              "24.5",
+              "25",
+              "25.5",
+              "26",
+              "26.5",
+              "27",
+              "27.5",
+              "28",
+              "28.5",
+              "29",
+              "29.5",
+              "30"
+            ],
+            "dir": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "auto",
+              "swing"
+            ],
+            "dirh": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "auto",
+              "swing"
+            ],
+            "vol": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "auto"
+            ]
+          }
+        },
+        "fixedButtons": [
+          "power-off"
+        ],
+        "extras": [
+          {
+            "id": "new_sleep",
+            "text": "Night Set Mode",
+            "description": "Immediately after starting operation, the set temperature is raised by 1°C, then lowered by 2°C, and then raised by 2°C by the wake-up time. Can only be used in cool or warm mode.",
+            "type": "time",
+            "defaultTime": "21:00",
+            "availability": "available"
+          },
+          {
+            "id": "hotwind",
+            "text": "Hot Airflow",
+            "description": "Blows air at a higher temperature than normal warm mode for about 30 minutes.",
+            "type": "choice",
+            "options": [
+              {
+                "value": "off",
+                "text": "Off",
+                "default": true
+              },
+              {
+                "value": "on",
+                "text": "On"
+              }
+            ],
+            "availability": "available"
+          },
+          {
+            "id": "humid",
+            "text": "Humidify",
+            "description": "Humidifies a room by drawing in moisture from the outside air to create a set humidity level. Can only be used in warm mode.",
+            "type": "choice",
+            "options": [
+              {
+                "value": "off",
+                "text": "Off",
+                "default": true
+              },
+              {
+                "value": "40%",
+                "text": "40%"
+              },
+              {
+                "value": "45%",
+                "text": "45%"
+              },
+              {
+                "value": "50%",
+                "text": "50%"
+              },
+              {
+                "value": "continuous",
+                "text": "Continuous"
+              },
+              {
+                "value": "beauty",
+                "text": "Beauty skin"
+              }
+            ],
+            "availability": "available"
+          },
+          {
+            "id": "dehumid",
+            "text": "Dehumidify",
+            "description": "Lower the humidity in the room.",
+            "type": "choice",
+            "options": [
+              {
+                "value": "off",
+                "text": "Off",
+                "default": true
+              },
+              {
+                "value": "60%",
+                "text": "60%"
+              },
+              {
+                "value": "55%",
+                "text": "55%"
+              },
+              {
+                "value": "50%",
+                "text": "50%"
+              },
+              {
+                "value": "continuous",
+                "text": "Continuous"
+              },
+              {
+                "value": "beauty",
+                "text": "Beauty skin"
+              }
+            ],
+            "availability": "hidden"
+          },
+          {
+            "id": "powerful",
+            "text": "Powerful",
+            "description": "Quickly change the room temperature by changing the temperature setting to 18°C for cool mode and to 30°C for warm mode.",
+            "type": "choice",
+            "options": [
+              {
+                "value": "off",
+                "text": "Off",
+                "default": true
+              },
+              {
+                "value": "on",
+                "text": "On"
+              }
+            ],
+            "availability": "available"
+          },
+          {
+            "id": "autoclean",
+            "text": "Mold Proof",
+            "description": "To prevent mold inside the air conditioner, when the air conditioner is stopped after running in cool or dry mode for more than 5 minutes, it automatically operates to dry the inside.",
+            "type": "choice",
+            "options": [
+              {
+                "value": "off",
+                "text": "Off",
+                "default": true
+              },
+              {
+                "value": "on",
+                "text": "On"
+              }
+            ],
+            "availability": "hidden"
+          }
+        ]
+      },
+      "tempUnit": "c"
+    },
+    "signals": [],
+    "matter_bridged_device_state": "exposed",
+    "revision": "260c9af9166225bcc51fbed88e9f0281cba67d164eae7dd3da48ca7937e6cd45"
+  },
+  {
+    "id": "appliance-ir-1",
+    "type": "IR",
+    "nickname": "IR appliance 1",
+    "image": "ico_light",
+    "device": {
+      "name": "Remo 1",
+      "id": "device-1",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "mac_address": "00:00:5e:00:53:01",
+      "bt_mac_address": "00:00:5e:00:54:01",
+      "serial_number": "SERIAL0001",
+      "firmware_version": "Nature-2W3/2.2.0",
+      "temperature_offset": 0,
+      "humidity_offset": 0
+    },
+    "model": null,
+    "settings": null,
+    "aircon": null,
+    "signals": [
+      {
+        "id": "signal-1",
+        "name": "Signal 1",
+        "image": "ico_on"
+      },
+      {
+        "id": "signal-2",
+        "name": "Signal 2",
+        "image": "ico_arrow_top"
+      },
+      {
+        "id": "signal-3",
+        "name": "Signal 3",
+        "image": "ico_arrow_bottom"
+      }
+    ],
+    "matter_bridged_device_state": "exposed"
+  }
+]
