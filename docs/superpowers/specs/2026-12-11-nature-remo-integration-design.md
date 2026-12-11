@@ -235,10 +235,8 @@ client owns a single budget object:
 - A refusal raises `RateLimitError` with the reset time.
 - No write coalescing is added in the first version.
 
-Air conditioner writes send only the fields being changed. Whether the API
-accepts partial updates for every field is verified against the live API
-during implementation (see Open items). If it does not, the client fills the
-remaining fields from the last known settings.
+Air conditioner writes send only the fields being changed. The API accepts
+partial updates (see Verified API behavior).
 
 ### Coordinator
 
@@ -402,8 +400,8 @@ temperature. The values are snapped and sent back as the original strings.
 - While the unit is off, only a request that names a mode powers it on
   (author's call): `turn_on`, `set_hvac_mode`, and `set_temperature` with an
   `hvac_mode` argument. Temperature (without a mode), fan and swing changes
-  must not start the unit. If the API can store them while keeping `power-off` (open item 5),
-  they are stored. Otherwise they are rejected with a translated error.
+  must not start the unit. They are sent together with
+  `button=power-off`, which stores them and keeps the unit off.
 - Unknown volume or direction strings are passed through as-is rather than
   dropped, so a model with unusual values still works. Home Assistant accepts
   arbitrary strings for fan and swing modes.
@@ -421,15 +419,11 @@ conditioner device, named with the API's `text` and described by its
   the entity list stays stable while the mode changes.
 - Extras are unavailable while the unit is off, for the same reason as
   above.
-- Extra state comes from the API when it reports active extras. If it does
-  not (open item 3), the entities are optimistic, marked as assumed state,
-  and restore their last value across restarts.
-- If a mode change clears extras (open item 4), they are shown as off. The
-  integration never re-sends them on its own.
-- If full-field writes are needed (open item 1), the active extras are
-  included so that changing the temperature does not silently turn them off.
-- If a `time` extra has no off value (open item 2), the switch is dropped
-  and only the time entity remains.
+- Extra state comes from `settings.extra`. An id absent from it is off, or
+  at its default option.
+- A write that does not name an extra clears it, and so does a mode change.
+  The entities show what the response reports. The integration never
+  re-sends an extra on its own.
 - Well-known ids (`powerful`, `humid`, `dehumid`, `hotwind`, `autoclean`,
   `new_sleep`) get translated names and icons. Unknown ids fall back to the
   API's `text`.
@@ -531,19 +525,44 @@ as not yet verified on real hardware (author's call).
   - with Home Assistant set to Fahrenheit, the auto offset is not converted
     as an absolute temperature
 
-## Open items to verify against the live API
+## Verified API behavior (2026-12-11)
 
-These need IR-emitting writes and will be run only with the owner's consent:
+Observed with `scripts/probe_writes.py` against a Daikin air conditioner.
 
-1. Whether `aircon_settings` accepts partial field updates.
-2. The value format for a `time` extra and how to turn it off.
-3. How active extras appear in `settings` after a write.
-4. Whether changing mode clears active extras.
-5. Whether a write with `button=power-off` stores new settings without
-   starting the unit.
+1. **Partial updates are accepted.** A write with only `temperature`, only
+   `air_volume` or only `air_direction` succeeds and leaves the other fields
+   as they were. The client sends only the fields a command changes.
+2. **Time extras take `HH:MM` and are turned off with `off`.**
+   `extra.new_sleep=07:00` is accepted and reported back, and
+   `extra.new_sleep=off` turns it off. The switch plus time design stands.
+3. **Active extras are reported in `settings.extra`**, a map of id to value,
+   both in the write response and in `GET /1/appliances`. An id that is
+   absent from the map is at its default. Extra entities are therefore
+   backed by API state, not optimistic.
+4. **Any write that does not name an extra clears it.** With `powerful` on,
+   a write of only `temperature` returned settings without `powerful`. A
+   mode change does the same. The integration follows the API: entities show
+   what the response reports, and nothing is re-sent on the integration's
+   own initiative. The README states this.
+5. **A write with `button=power-off` stores the other fields and keeps the
+   unit off.** While the unit is off, temperature, fan and swing changes are
+   sent together with `button=power-off`.
 
-The findings are recorded in this document before the affected code is
-written.
+Further observations:
+
+- `availability` has a third value, `unavailable`, used for functions that
+  conflict with one that is currently active (with `powerful` on,
+  `new_sleep` and `humid` become `unavailable`). Anything other than
+  `available` makes the entity unavailable.
+- The API remembers temperature, volume and directions per mode. Changing
+  only the mode restores that mode's last values.
+- Turning an extra on can change other fields as a side effect (turning
+  `new_sleep` on reset the volume to `auto`). The write response is the
+  source of truth after every command.
+- `settings.extra` can contain values the user did not set, such as
+  `autoclean: on` in auto mode and while off.
+- `/1/.../aircon_settings` returns only the settings object.
+  `/2/.../aircon_settings` returns the whole appliance.
 
 ## Left to the builder
 
