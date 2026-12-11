@@ -41,6 +41,9 @@
       }
     },
     "sensor": {
+      "illuminance": {
+        "name": "Illuminance"
+      },
       "last_motion": {
         "name": "Last motion"
       }

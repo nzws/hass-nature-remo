@@ -39,7 +39,7 @@ other Nature Remo integrations while you migrate.
 | Any appliance | A button for every learned signal |
 
 The illuminance value is what the Remo reports. Nature does not document its
-unit, so treat it as a relative brightness rather than calibrated lux.
+unit, so the sensor has none: treat it as a relative brightness.
 
 The last motion sensor is a timestamp. The API reports when movement was last
 seen, not whether there is movement now.

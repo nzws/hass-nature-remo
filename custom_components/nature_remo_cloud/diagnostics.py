@@ -9,9 +9,17 @@ from dataclasses import fields, is_dataclass
 from datetime import datetime, time
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
-from .api.models import AirConAppliance, ApplianceBase, LightAppliance, RemoDevice, TvAppliance
+from .api.models import (
+    AirConAppliance,
+    ApplianceBase,
+    LightAppliance,
+    OtherAppliance,
+    RemoDevice,
+    TvAppliance,
+)
 from .coordinator import NatureRemoConfigEntry
 
 READINGS = ("temperature", "humidity", "illuminance", "motion")
@@ -57,6 +65,8 @@ def _appliance(appliance: object) -> dict[str, Any]:
         info |= {"buttons": list(appliance.buttons), "power_on": appliance.power_on}
     elif isinstance(appliance, TvAppliance):
         info["buttons"] = list(appliance.buttons)
+    elif isinstance(appliance, OtherAppliance):
+        info["api_type"] = appliance.type
     return info
 
 
@@ -64,6 +74,8 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: NatureRemoConfigEntry
 ) -> dict[str, Any]:
     """Return the state of the integration without identifying values."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return {"loaded": False, "state": entry.state.value}
     coordinator = entry.runtime_data
     budget = coordinator.client.budget
     return {

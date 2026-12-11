@@ -6,8 +6,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Any
+from urllib.parse import quote
 
 import aiohttp
+from yarl import URL
 
 from .budget import RateLimitBudget
 from .errors import (
@@ -85,36 +87,40 @@ class NatureRemoClient:
     async def update_aircon(self, appliance_id: str, change: AirConChange) -> Appliance:
         """Send air conditioner settings and return the updated appliance."""
         body = await self._request(
-            "POST", f"/2/appliances/{appliance_id}/aircon_settings", change.form()
+            "POST", f"/2/appliances/{_segment(appliance_id)}/aircon_settings", change.form()
         )
         return _parsed(parse_appliance, body)
 
     async def send_signal(self, signal_id: str) -> None:
         """Send a learned infrared signal."""
-        await self._request("POST", f"/1/signals/{signal_id}/send")
+        await self._request("POST", f"/1/signals/{_segment(signal_id)}/send")
 
     async def send_light_button(self, appliance_id: str, button: str) -> bool | None:
         """Press a light button and return the power state the API reports, if any."""
         body = await self._request(
-            "POST", f"/1/appliances/{appliance_id}/light", {"button": button}
+            "POST", f"/1/appliances/{_segment(appliance_id)}/light", {"button": button}
         )
         power = body.get("power") if isinstance(body, dict) else None
         return {"on": True, "off": False}.get(power) if isinstance(power, str) else None
 
     async def send_tv_button(self, appliance_id: str, button: str) -> None:
         """Press a TV button."""
-        await self._request("POST", f"/1/appliances/{appliance_id}/tv", {"button": button})
+        await self._request(
+            "POST", f"/1/appliances/{_segment(appliance_id)}/tv", {"button": button}
+        )
 
     async def _request(self, method: str, path: str, data: dict[str, str] | None = None) -> Any:
         try:
             response = await self._session.request(
                 method,
-                f"{BASE_URL}{path}",
+                URL(f"{BASE_URL}{path}", encoded=True),
                 headers=self._headers,
                 data=data,
                 timeout=REQUEST_TIMEOUT,
+                # A redirect could turn an authenticated POST into a different operation.
+                allow_redirects=False,
             )
-            text = await response.text()
+            text = await response.text(errors="replace")
         except (TimeoutError, aiohttp.ClientError) as err:
             raise ConnectionFailedError(str(err) or type(err).__name__) from err
 
@@ -125,7 +131,8 @@ class NatureRemoClient:
         if status == HTTPStatus.UNAUTHORIZED:
             raise AuthError("the access token was rejected")
         if status == HTTPStatus.TOO_MANY_REQUESTS:
-            raise RateLimitError(reset_at)
+            self.budget.exhausted(reset_at)
+            raise RateLimitError(self.budget.reset_at)
         if HTTPStatus.BAD_REQUEST <= status < HTTPStatus.INTERNAL_SERVER_ERROR:
             raise RequestRejectedError(f"request rejected with status {status}", status)
         if not HTTPStatus.OK <= status < HTTPStatus.MULTIPLE_CHOICES:
@@ -141,6 +148,11 @@ def _parsed[T](parser: Callable[[object], T], body: object) -> T:
         return parser(body)
     except ValueError as err:
         raise ApiError(f"unexpected response shape: {err}") from err
+
+
+def _segment(identifier: str) -> str:
+    """Encode an id from the API so it stays a single path segment."""
+    return quote(identifier, safe="")
 
 
 def _integer(value: str | None) -> int | None:

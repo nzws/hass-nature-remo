@@ -41,18 +41,7 @@ def usable(appliance: AirConAppliance, extra: AirConExtra | None) -> bool:
 
 def stored_time(coordinator: NatureRemoCoordinator, appliance_id: str, extra: TimeExtra) -> time:
     """Return the time to use when a time extra is switched on."""
-    chosen = coordinator.extra_times.get((appliance_id, extra.id))
-    return chosen or extra.default_time or FALLBACK_TIME
-
-
-def parse_time(value: str | None) -> time | None:
-    """Parse the HH:MM the API reports for an active time extra."""
-    if not value or value == OFF:
-        return None
-    try:
-        return time.fromisoformat(value)
-    except ValueError:
-        return None
+    return coordinator.extra_time(appliance_id, extra.id) or extra.default_time or FALLBACK_TIME
 
 
 class ExtraEntity[T: AirConExtra](ApplianceEntity[AirConAppliance]):
@@ -87,6 +76,12 @@ class ExtraEntity[T: AirConExtra](ApplianceEntity[AirConAppliance]):
         """Return the value the API reports. None means the function is at its default."""
         appliance = self.appliance
         return appliance.settings.extras.get(self._extra_id) if appliance else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str] | None:
+        """Return the API's explanation of the function."""
+        extra = self.extra
+        return {"description": extra.description} if extra and extra.description else None
 
     @property
     def available(self) -> bool:

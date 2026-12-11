@@ -52,8 +52,12 @@ class ToggleExtraSwitch(ExtraEntity[ToggleExtra], SwitchEntity):
 
     @property
     def is_on(self) -> bool:
-        """Return whether the API reports the function as on."""
-        return self.value == ON
+        """Return the reported state, or the function's default when none is reported."""
+        value = self.value
+        if value is not None:
+            return value == ON
+        extra = self.extra
+        return extra.default_on if extra else False
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the function on."""
@@ -66,7 +70,11 @@ class ToggleExtraSwitch(ExtraEntity[ToggleExtra], SwitchEntity):
     async def async_toggle(self, **kwargs: Any) -> None:
         """Flip the function, decided from its state when the command is sent."""
         await self._send(
-            lambda appliance, extra: OFF if appliance.settings.extras.get(extra.id) == ON else ON
+            lambda appliance, extra: (
+                OFF
+                if appliance.settings.extras.get(extra.id, ON if extra.default_on else OFF) == ON
+                else ON
+            )
         )
 
 

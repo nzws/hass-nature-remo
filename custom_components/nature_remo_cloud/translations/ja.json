@@ -41,6 +41,9 @@
       }
     },
     "sensor": {
+      "illuminance": {
+        "name": "明るさ"
+      },
       "last_motion": {
         "name": "最終検知時刻"
       }

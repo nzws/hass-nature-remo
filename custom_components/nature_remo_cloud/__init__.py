@@ -9,6 +9,7 @@ from homeassistant.util import dt as dt_util
 
 from .api.budget import RateLimitBudget
 from .api.client import NatureRemoClient
+from .api.models import ApplianceBase
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import STORAGE_VERSION, NatureRemoConfigEntry, NatureRemoCoordinator
 
@@ -56,6 +57,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: NatureRemoConfigEntry) -
                 sw_version=device.firmware_version or None,
                 serial_number=device.serial_number or None,
             )
+        for appliance in snapshot.appliances.values():
+            if not isinstance(appliance, ApplianceBase):
+                continue
+            registered = registry.async_get_device_by_identifier(
+                (DOMAIN, appliance.id), entry.entry_id
+            )
+            if registered is None:
+                continue
+            parent = (
+                registry.async_get_device_by_identifier(
+                    (DOMAIN, appliance.device_id), entry.entry_id
+                )
+                if appliance.device_id
+                else None
+            )
+            parent_id = parent.id if parent else None
+            # A renamed appliance, or a Remo that was removed and came back,
+            # is not picked up by the entities: they register their device once.
+            if registered.name != appliance.nickname or registered.via_device_id != parent_id:
+                registry.async_update_device(
+                    registered.id, name=appliance.nickname, via_device_id=parent_id
+                )
         listed = snapshot.devices.keys() | snapshot.appliances.keys()
         for entry_device in dr.async_entries_for_config_entry(registry, entry.entry_id):
             ids = {value for domain, value in entry_device.identifiers if domain == DOMAIN}

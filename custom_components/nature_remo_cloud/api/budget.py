@@ -6,13 +6,14 @@ responses.
 """
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum, auto
 
 from .errors import RateLimitError
 
 OTHER_CLIENT_FLOOR = 3
 COMMAND_RESERVE = 5
+WINDOW = timedelta(minutes=5)
 
 
 class Priority(Enum):
@@ -36,8 +37,13 @@ class RateLimitBudget:
         self.remaining: int | None = None
         self.reset_at: datetime | None = None
 
-    def reserve(self, count: int, priority: Priority) -> None:
+    def reserve(self, count: int, priority: Priority, *, upcoming: int = 0) -> None:
         """Take count requests out of the budget, or raise RateLimitError.
+
+        upcoming is the number of further requests the caller will reserve
+        right after this one. They are checked now and spent later, against
+        whatever the next response reports, so a multi-request poll neither
+        starts when it cannot finish nor trusts a stale count for its tail.
 
         Synchronous on purpose: checking and spending must not be interleaved
         with another caller.
@@ -47,7 +53,7 @@ class RateLimitBudget:
             self.reset_at = None
         if self.remaining is None:
             return
-        if self.remaining - count < _FLOORS[priority]:
+        if self.remaining - count - upcoming < _FLOORS[priority]:
             raise RateLimitError(self.reset_at)
         self.remaining -= count
 
@@ -57,3 +63,12 @@ class RateLimitBudget:
             return
         self.remaining = remaining
         self.reset_at = reset_at
+
+    def exhausted(self, reset_at: datetime | None) -> None:
+        """Record that the server refused a request for the limit.
+
+        Without a reset time from the server a full window is assumed, so
+        polling does not keep hitting the limit every minute.
+        """
+        self.remaining = 0
+        self.reset_at = reset_at or self._now() + WINDOW

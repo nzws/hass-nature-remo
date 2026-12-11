@@ -507,3 +507,32 @@ async def test_first_refresh_refused_by_budget_fails(
     assert coordinator.data is None
     assert isinstance(coordinator.last_exception, UpdateFailed)
     assert aioclient_mock.mock_calls == []
+
+
+async def test_poll_stops_when_first_response_reports_the_floor(
+    ready: NatureRemoCoordinator, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Another client spent the budget between the two requests of a poll."""
+    before = ready.data
+    aioclient_mock.get(DEVICES, json=load_fixture("devices"), headers=limit(3))
+    aioclient_mock.get(APPLIANCES, json=[])
+
+    await ready.async_refresh()
+
+    assert calls(aioclient_mock, APPLIANCES) == []
+    assert ready.data is before
+    assert ready.connection_state is ConnectionState.OK
+    assert ready.skipped_polls == 1
+
+
+async def test_429_without_headers_stops_polling_for_a_window(
+    ready: NatureRemoCoordinator, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(DEVICES, status=429)
+    await ready.async_refresh()
+    assert ready.connection_state is ConnectionState.UNREACHABLE
+    aioclient_mock.mock_calls.clear()
+
+    await ready.async_refresh()
+
+    assert aioclient_mock.mock_calls == []

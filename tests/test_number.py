@@ -90,3 +90,26 @@ async def test_offset_not_converted_as_absolute_in_fahrenheit_home(
     state = hass.states.get(ENTITY)
     assert state is not None
     assert float(state.state) == 0
+
+
+async def test_range_follows_the_current_relative_mode(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    raw = aircon(mode="eco", temp="1")
+    raw["aircon"]["range"]["modes"]["eco"] = {
+        "temp": ["-2", "-1", "0", "1", "2"],
+        "vol": ["auto"],
+        "dir": ["auto"],
+        "dirh": ["auto"],
+    }
+
+    await setup_integration(hass, aioclient_mock, appliances=[raw])
+
+    state = hass.states.get(ENTITY)
+    assert state is not None
+    assert (state.attributes["min"], state.attributes["max"], state.attributes["step"]) == (
+        -2,
+        2,
+        1,
+    )
+    assert float(state.state) == 1

@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 
 from homeassistant.core import CALLBACK_TYPE, callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -111,15 +112,24 @@ def async_add_for_new(
     make returns every entity that should exist, keyed by unique id. Only
     those not added before are added.
     """
-    known: set[str] = set()
+    known: dict[str, Entity] = {}
+    registry = er.async_get(coordinator.hass)
 
     @callback
     def add_missing() -> None:
-        wanted = make(coordinator.data)
-        new = [entity for unique_id, entity in wanted.items() if unique_id not in known]
-        known.update(wanted)
+        # An entity whose device was removed is gone from the registry. Forget
+        # it, so it is created again if the device comes back.
+        for unique_id, entity in list(known.items()):
+            if entity.entity_id is not None and registry.async_get(entity.entity_id) is None:
+                del known[unique_id]
+        new = {
+            unique_id: entity
+            for unique_id, entity in make(coordinator.data).items()
+            if unique_id not in known
+        }
+        known.update(new)
         if new:
-            async_add_entities(new)
+            async_add_entities(new.values())
 
     add_missing()
     return coordinator.async_add_listener(add_missing)

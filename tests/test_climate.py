@@ -461,3 +461,64 @@ async def test_all_fixture_appliances_set_up(
     await setup_integration(hass, aioclient_mock, appliances=all_appliances())
 
     assert state_of(hass) == "heat"
+
+
+async def test_appliance_that_returns_gets_its_entities_back(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await setup(hass, aioclient_mock, aircon())
+
+    for listed in ([], [aircon()]):
+        mock_api(aioclient_mock, appliances=listed)
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+
+    assert state_of(hass) == "heat"
+
+
+async def test_parent_link_is_restored_when_the_remo_returns(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, device_registry: dr.DeviceRegistry
+) -> None:
+    devices = load_fixture("devices")
+    entry = await setup(hass, aioclient_mock, aircon())
+
+    for listed in (devices[1:], devices):
+        mock_api(aioclient_mock, appliances=[aircon()], devices=listed)
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+
+    appliance = device_registry.async_get_device_by_identifier(
+        (DOMAIN, "appliance-ac-1"), entry.entry_id
+    )
+    remo = device_registry.async_get_device_by_identifier((DOMAIN, "device-1"), entry.entry_id)
+    assert appliance is not None
+    assert remo is not None
+    assert appliance.via_device_id == remo.id
+
+
+async def test_renamed_appliance_updates_the_device_name(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, device_registry: dr.DeviceRegistry
+) -> None:
+    entry = await setup(hass, aioclient_mock, aircon())
+    renamed = aircon()
+    renamed["nickname"] = "Bedroom AC"
+
+    mock_api(aioclient_mock, appliances=[renamed])
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    device = device_registry.async_get_device_by_identifier(
+        (DOMAIN, "appliance-ac-1"), entry.entry_id
+    )
+    assert device is not None
+    assert device.name == "Bedroom AC"
+
+
+async def test_step_is_converted_to_the_display_unit(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    hass.config.units = US_CUSTOMARY_SYSTEM
+
+    await setup(hass, aioclient_mock, aircon())
+
+    assert attrs(hass)["target_temp_step"] == pytest.approx(0.9)

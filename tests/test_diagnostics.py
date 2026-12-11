@@ -6,11 +6,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from homeassistant.const import CONF_ACCESS_TOKEN
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
+from custom_components.nature_remo_cloud.const import DOMAIN
 from custom_components.nature_remo_cloud.diagnostics import async_get_config_entry_diagnostics
-from tests.conftest import setup_integration
+from tests.conftest import DEVICES_URL, setup_integration
 
 COMPONENT = Path(__file__).parent.parent / "custom_components" / "nature_remo_cloud"
 
@@ -61,7 +64,7 @@ async def test_diagnostics_content_and_redaction(
         "autoclean",
     ]
     assert aircon["modes"]["auto"]["temperature"]["kind"] == "RelativeTemperatures"
-    assert result["appliances"][1] == {"type": "IrAppliance", "signals": 3}
+    assert result["appliances"][1] == {"type": "OtherAppliance", "api_type": "IR", "signals": 3}
 
 
 def key_tree(value: Any) -> Any:
@@ -109,3 +112,17 @@ def test_translated_entities_have_icons(platform: str) -> None:
     icons = json.loads((COMPONENT / "icons.json").read_text())
 
     assert set(icons["entity"][platform]) == set(strings["entity"][platform])
+
+
+async def test_diagnostics_for_an_entry_that_failed_to_load(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(DEVICES_URL, exc=TimeoutError())
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_ACCESS_TOKEN: "token-abc"}, unique_id="u")
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await async_get_config_entry_diagnostics(hass, entry)
+
+    assert result == {"loaded": False, "state": "setup_retry"}

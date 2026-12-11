@@ -156,9 +156,10 @@ spec changes.
 `api/models.py` parses wire dictionaries into frozen dataclasses once, at the
 API boundary. Everything inside the integration uses those dataclasses and
 does no further defensive checking. Parsing is tolerant: unknown keys are
-ignored, unknown appliance types become an `UnsupportedAppliance` that is
-logged at debug level and skipped, and a malformed single appliance does not
-fail the whole refresh.
+ignored, an appliance of any other type keeps its learned signals and nothing
+else, and a malformed single appliance does not fail the whole refresh. A list
+element without an id does fail the whole response: dropping it would make
+something the API still lists look deleted.
 
 The parse result keeps two things apart: the set of ids present in the raw
 response, and the appliances that parsed. An appliance that is present but
@@ -228,10 +229,12 @@ client owns a single budget object:
   this integration alone cannot lock them out.
 - A command reserves 1 and is refused unless at least 3 would still remain
   afterwards.
-- A poll reserves both of its requests together and is refused unless at
-  least 8 would still remain afterwards: the 3 for other clients plus 5 kept
-  for commands. A refused poll sends nothing, so it never spends a request
-  that was being kept for commands.
+- A poll starts only if both of its requests fit while at least 8 would
+  still remain afterwards: the 3 for other clients plus 5 kept for commands.
+  The check is repeated before the second request against the count the
+  first response reported, because another client may have spent requests
+  in between. A poll refused at either point publishes nothing.
+- A 429 without a reset header blocks requests for a full 5 minute window.
 - A refusal raises `RateLimitError` with the reset time.
 - No write coalescing is added in the first version.
 
@@ -321,7 +324,10 @@ add their own conditions (see Devices and entities).
   that was sent, and listeners are notified. The next poll reconciles it
   with the API.
 - TV and signal writes have no state to update.
-- Appliances and devices that appear later get entities without a reload.
+- Appliances and devices that appear later get entities without a reload,
+  including ones that were removed and came back.
+- An appliance's device name and its link to the Remo are refreshed from
+  every snapshot.
 - A device is removed from the registry only when its id is absent from a
   successfully fetched raw response. A `MalformedAppliance` keeps its device
   and entities, which become unavailable until it parses again.
@@ -344,7 +350,8 @@ API). Each appliance is a device linked to its Remo with `via_device`. Entity
 unique ids are built from API ids. Names use `has_entity_name` with
 translation keys.
 
-**Remo sensors.** Temperature, humidity and illuminance sensors, created only
+**Remo sensors.** Temperature, humidity and illuminance sensors (illuminance
+without a unit: Nature does not document one), created only
 for the values the unit reports. Motion is exposed as a timestamp sensor
 "Last motion": the API reports only the time of the latest movement event, so
 a binary sensor would be a guess.
@@ -511,8 +518,9 @@ as not yet verified on real hardware (author's call).
     as the empty string
   - two concurrent commands with one request left: exactly one is sent
   - a budget of zero recovers after the reset time without a restart
-  - a poll is skipped as a whole, sending neither request, unless 8 requests
-    would remain afterwards, while commands still go through
+  - a poll does not start unless 8 requests would remain afterwards, and
+    stops after its first request if the response reports too few, while
+    commands still go through
   - a command is refused when fewer than 3 requests would remain
   - a poll whose first request succeeds and second fails does not report
     recovery

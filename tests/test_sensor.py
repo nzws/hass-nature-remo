@@ -76,7 +76,9 @@ async def test_illuminance_and_last_motion(
     illuminance = hass.states.get("sensor.remo_1_illuminance")
     assert illuminance is not None
     assert float(illuminance.state) == 120
-    assert illuminance.attributes["device_class"] == "illuminance"
+    assert "device_class" not in illuminance.attributes
+    assert "unit_of_measurement" not in illuminance.attributes
+    assert illuminance.attributes["state_class"] == "measurement"
     motion = hass.states.get("sensor.remo_1_last_motion")
     assert motion is not None
     assert motion.state == "2026-12-11T09:30:00+00:00"
@@ -182,3 +184,19 @@ async def test_reading_that_disappears_becomes_unknown(
     state = hass.states.get("sensor.remo_1_humidity")
     assert state is not None
     assert state.state == "unknown"
+
+
+async def test_device_that_returns_gets_its_entities_back(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    devices = load_fixture("devices")
+    entry = await setup_integration(hass, aioclient_mock)
+
+    for listed in (devices[:1], devices):
+        mock_api(aioclient_mock, devices=listed)
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+
+    state = hass.states.get("sensor.remo_2_temperature")
+    assert state is not None
+    assert state.state != STATE_UNAVAILABLE

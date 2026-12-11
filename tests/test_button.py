@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from tests.conftest import BASE, load_fixture, setup_integration
+from tests.conftest import BASE, all_appliances, load_fixture, mock_api, setup_integration
 
 
 async def press(hass: HomeAssistant, entity_id: str) -> None:
@@ -111,3 +111,37 @@ async def test_button_press_failure_raises_translated_error(
     state = hass.states.get("button.ir_appliance_1_signal_2")
     assert state is not None
     assert state.state == STATE_UNAVAILABLE
+
+
+async def test_removed_preset_button_becomes_unavailable(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await setup_integration(hass, aioclient_mock)
+    appliances = copy.deepcopy(all_appliances())
+    tv = next(a for a in appliances if a["id"] == "appliance-tv-1")
+    tv["tv"]["buttons"] = [b for b in tv["tv"]["buttons"] if b["name"] != "mute"]
+    light = next(a for a in appliances if a["id"] == "appliance-light-1")
+    light["light"]["buttons"] = [b for b in light["light"]["buttons"] if b["name"] != "night"]
+
+    mock_api(aioclient_mock, appliances=appliances)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    for entity_id in ("button.tv_appliance_1_mute", "button.light_appliance_1_night"):
+        state = hass.states.get(entity_id)
+        assert state is not None
+        assert state.state == STATE_UNAVAILABLE
+    still = hass.states.get("button.tv_appliance_1_power")
+    assert still is not None
+    assert still.state != STATE_UNAVAILABLE
+
+
+async def test_unknown_appliance_type_gets_signal_buttons(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    raw = copy.deepcopy(load_fixture("appliances")[1])
+    raw["type"] = "EL_SMART_METER"
+
+    await setup_integration(hass, aioclient_mock, appliances=[raw])
+
+    assert hass.states.get("button.ir_appliance_1_signal_1") is not None

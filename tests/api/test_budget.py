@@ -46,11 +46,13 @@ def test_command_keeps_floor(budget: RateLimitBudget) -> None:
 
 
 def test_poll_keeps_floor_and_command_reserve(budget: RateLimitBudget) -> None:
-    budget.record(10, RESET)
+    budget.record(9, RESET)
 
-    budget.reserve(2, Priority.POLL)
+    budget.reserve(1, Priority.POLL)
 
     assert budget.remaining == 8
+    with pytest.raises(RateLimitError):
+        budget.reserve(1, Priority.POLL)
 
 
 def test_refused_reservation_spends_nothing(budget: RateLimitBudget) -> None:
@@ -82,3 +84,29 @@ def test_record_none_keeps_previous(budget: RateLimitBudget) -> None:
     budget.record(None, None)
 
     assert (budget.remaining, budget.reset_at) == (7, RESET)
+
+
+def test_upcoming_requests_are_checked_but_not_spent(budget: RateLimitBudget) -> None:
+    budget.record(10, RESET)
+
+    budget.reserve(1, Priority.POLL, upcoming=1)
+
+    assert budget.remaining == 9
+    budget.record(9, RESET)
+    with pytest.raises(RateLimitError):
+        budget.reserve(1, Priority.POLL, upcoming=1)
+
+
+def test_exhausted_without_reset_blocks_for_a_window(budget: RateLimitBudget, clock: Clock) -> None:
+    budget.exhausted(None)
+
+    assert budget.remaining == 0
+    assert budget.reset_at == clock.now + timedelta(minutes=5)
+    with pytest.raises(RateLimitError):
+        budget.reserve(1, Priority.COMMAND)
+
+
+def test_exhausted_with_reset_uses_it(budget: RateLimitBudget) -> None:
+    budget.exhausted(RESET)
+
+    assert (budget.remaining, budget.reset_at) == (0, RESET)

@@ -1,12 +1,14 @@
 """Coordinator that owns all traffic with the Nature API."""
 
 import asyncio
+import copy
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import time, timedelta
 from enum import Enum, auto
 from types import MappingProxyType
+from typing import TypedDict
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -31,6 +33,7 @@ from .api.models import (
     LightAppliance,
     MalformedAppliance,
     RemoDevice,
+    TimeExtra,
     TvAppliance,
 )
 from .const import DOMAIN
@@ -38,9 +41,9 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 POLL_INTERVAL = timedelta(seconds=60)
-POLL_REQUESTS = 2
 STORAGE_VERSION = 1
 OFF_VALUE = "off"
+TIME_FORMAT = "%H:%M"
 
 
 class ConnectionState(Enum):
@@ -59,8 +62,27 @@ class Snapshot:
     appliances: Mapping[str, Appliance]
 
 
-type ChoiceMemory = dict[str, dict[str, dict[str, str]]]
-"""Choice extras last seen on, by appliance id, then mode, then extra id."""
+class Memory(TypedDict):
+    """What the API forgets and the integration keeps across stops and restarts."""
+
+    choices: dict[str, dict[str, dict[str, str]]]
+    """Multi-option extras last seen on, by appliance id, then mode, then extra id."""
+    times: dict[str, dict[str, str]]
+    """Time last chosen or reported for a time extra, by appliance id, then extra id."""
+
+
+class _PollSkippedError(Exception):
+    """The budget refused a poll request. Nothing is wrong."""
+
+
+def parse_extra_time(value: str | None) -> time | None:
+    """Parse the HH:MM the API reports for an active time extra."""
+    if not value or value == OFF_VALUE:
+        return None
+    try:
+        return time.fromisoformat(value)
+    except ValueError:
+        return None
 
 
 def active_choices(appliance: AirConAppliance) -> dict[str, str]:
@@ -133,34 +155,52 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
         self.client = client
         self.connection_state = ConnectionState.OK
         self.skipped_polls = 0
-        # Times chosen for time extras while they are off, keyed by appliance and extra id.
-        self.extra_times: dict[tuple[str, str], time] = {}
         self._lock = asyncio.Lock()
-        self._choices: ChoiceMemory = {}
-        self._store: Store[ChoiceMemory] = Store(
-            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
-        )
+        self._memory = Memory(choices={}, times={})
+        self._store: Store[Memory] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
 
     async def async_load_memory(self) -> None:
-        """Load the remembered functions. Call once before the first refresh."""
-        self._choices = await self._store.async_load() or {}
+        """Load what was remembered before a restart. Call once before the first refresh."""
+        stored = await self._store.async_load()
+        if stored:
+            self._memory = Memory(choices=stored.get("choices", {}), times=stored.get("times", {}))
+
+    def extra_time(self, appliance_id: str, extra_id: str) -> time | None:
+        """Return the time last chosen or reported for a time function."""
+        return parse_extra_time(self._memory["times"].get(appliance_id, {}).get(extra_id))
+
+    async def async_set_extra_time(
+        self, appliance_id: str, extra_id: str, value: time | None
+    ) -> None:
+        """Remember the time to use when a time function is switched on."""
+        times = self._memory["times"].setdefault(appliance_id, {})
+        if value is None:
+            times.pop(extra_id, None)
+        else:
+            times[extra_id] = value.strftime(TIME_FORMAT)
+        await self._store.async_save(self._memory)
 
     async def _remember(self, appliances: Iterable[Appliance]) -> None:
-        """Record the multi-option functions of every running air conditioner.
+        """Record what every running air conditioner reports, for later restoring.
 
-        A stopped unit reports none, so it is skipped and keeps what it had.
+        Multi-option functions are recorded per mode, and the time of a time
+        function whenever the API reports one, so a time set in another app is
+        reused. A stopped unit reports neither, so it is skipped and keeps
+        what it had.
         """
-        changed = False
+        before = copy.deepcopy(self._memory)
         for appliance in appliances:
             if not isinstance(appliance, AirConAppliance) or not appliance.settings.power_on:
                 continue
-            modes = self._choices.setdefault(appliance.id, {})
-            active = active_choices(appliance)
-            if modes.get(appliance.settings.mode) != active:
-                modes[appliance.settings.mode] = active
-                changed = True
-        if changed:
-            await self._store.async_save(self._choices)
+            self._memory["choices"].setdefault(appliance.id, {})[appliance.settings.mode] = (
+                active_choices(appliance)
+            )
+            for extra in appliance.extras:
+                reported = appliance.settings.extras.get(extra.id)
+                if isinstance(extra, TimeExtra) and parse_extra_time(reported):
+                    self._memory["times"].setdefault(appliance.id, {})[extra.id] = str(reported)
+        if self._memory != before:
+            await self._store.async_save(self._memory)
 
     async def _async_update_data(self) -> Snapshot:
         async with self._lock:
@@ -169,26 +209,17 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
             # Entities that are unavailable cannot receive commands, so while
             # there is nothing to show the poll may use the command reserve.
             recovering = self.data is None or self.connection_state is ConnectionState.UNREACHABLE
+            priority = Priority.COMMAND if recovering else Priority.POLL
             try:
-                self.client.budget.reserve(
-                    POLL_REQUESTS, Priority.COMMAND if recovering else Priority.POLL
-                )
-            except RateLimitError as err:
+                devices = await self._poll(self.client.get_devices, priority, upcoming=1)
+                # Checked again: another client may have spent requests meanwhile.
+                appliances = await self._poll(self.client.get_appliances, priority, upcoming=0)
+            except _PollSkippedError as err:
                 if self.data is None:
                     raise UpdateFailed("request limit reached before the first poll") from err
                 self.skipped_polls += 1
-                _LOGGER.debug("Skipping poll to keep requests for commands")
+                _LOGGER.debug("Skipping poll to keep requests for commands and other clients")
                 return self.data
-
-            try:
-                devices = await self.client.get_devices()
-                appliances = await self.client.get_appliances()
-            except AuthError as err:
-                self._set_state(ConnectionState.AUTH_FAILED)
-                raise ConfigEntryAuthFailed from err
-            except (RateLimitError, ApiError, ConnectionFailedError) as err:
-                self._set_state(ConnectionState.UNREACHABLE)
-                raise UpdateFailed(str(err)) from err
 
             await self._remember(appliances)
             self.connection_state = ConnectionState.OK
@@ -196,6 +227,22 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
                 devices=MappingProxyType({device.id: device for device in devices}),
                 appliances=MappingProxyType({appliance.id: appliance for appliance in appliances}),
             )
+
+    async def _poll[T](
+        self, request: Callable[[], Awaitable[T]], priority: Priority, *, upcoming: int
+    ) -> T:
+        try:
+            self.client.budget.reserve(1, priority, upcoming=upcoming)
+        except RateLimitError as err:
+            raise _PollSkippedError from err
+        try:
+            return await request()
+        except AuthError as err:
+            self._set_state(ConnectionState.AUTH_FAILED)
+            raise ConfigEntryAuthFailed from err
+        except (RateLimitError, ApiError, ConnectionFailedError) as err:
+            self._set_state(ConnectionState.UNREACHABLE)
+            raise UpdateFailed(str(err)) from err
 
     async def async_update_aircon(
         self, appliance_id: str, build: Callable[[AirConAppliance], AirConChange]
@@ -207,7 +254,7 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
             if not requested.form():
                 return
             added, restoring = extras_to_add(
-                appliance, requested, self._choices.get(appliance_id, {})
+                appliance, requested, self._memory["choices"].get(appliance_id, {})
             )
             change = replace(requested, extras={**added, **requested.extras})
             try:

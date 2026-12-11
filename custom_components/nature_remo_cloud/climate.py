@@ -222,7 +222,13 @@ class NatureRemoClimate(ApplianceEntity[AirConAppliance], ClimateEntity):
             for values in ranges
             for earlier, later in itertools.pairwise(values)
         ]
-        return min(steps, default=None)
+        if not steps:
+            return None
+        # Home Assistant converts the range to the display unit but not the step.
+        step = TemperatureConverter.convert_interval(
+            min(steps), self.native_temperature_unit, self.hass.config.units.temperature_unit
+        )
+        return round(step, 2)
 
     # Home Assistant before 2026.11 reads the unprefixed names.
     if not hasattr(ClimateEntity, "native_target_temperature"):

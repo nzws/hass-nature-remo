@@ -4,9 +4,10 @@ import asyncio
 import copy
 from typing import Any
 
+import pytest
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant, State
-from pytest_homeassistant_custom_component.common import mock_restore_cache
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.test_util.aiohttp import (
     AiohttpClientMocker,
     AiohttpClientMockResponse,
@@ -319,17 +320,83 @@ async def test_time_extra_switch_sends_time(
     assert state(hass, NIGHT_TIME) == "07:15:00"
 
 
-async def test_chosen_time_is_restored_after_restart(
+async def test_chosen_time_survives_a_restart_with_the_unit_off(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    mock_restore_cache(hass, [State(NIGHT_TIME, "05:45:00")])
+    entry = await setup(hass, aioclient_mock, aircon())
+    await call(hass, "time", "set_value", NIGHT_TIME, time="05:45:00")
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
 
-    await setup(hass, aioclient_mock, aircon())
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DEVICES_URL, json=load_fixture("devices"))
+    aioclient_mock.get(f"{BASE}/1/appliances", json=[aircon(button="power-off")])
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert state(hass, NIGHT_TIME) == STATE_UNAVAILABLE
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DEVICES_URL, json=load_fixture("devices"))
+    aioclient_mock.get(f"{BASE}/1/appliances", json=[aircon()])
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
 
     assert state(hass, NIGHT_TIME) == "05:45:00"
-    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"new_sleep": "05:45"}))
+
+
+async def test_time_set_elsewhere_is_reused_when_switched_on_again(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon(extra={"new_sleep": "06:10"}))
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"new_sleep": "off"}))
+    await call(hass, "switch", "turn_off", NIGHT)
+    assert state(hass, NIGHT_TIME) == "06:10:00"
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"new_sleep": "06:10"}))
     await call(hass, "switch", "turn_on", NIGHT)
-    assert sent(aioclient_mock) == [{"extra.new_sleep": "05:45"}]
+
+    assert sent(aioclient_mock)[-1] == {"extra.new_sleep": "06:10"}
+
+
+async def test_time_that_failed_to_send_is_not_kept(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon(extra={"new_sleep": "07:00"}))
+    aioclient_mock.post(AIRCON_URL, status=400, json={"message": "bad"})
+
+    with pytest.raises(HomeAssistantError):
+        await call(hass, "time", "set_value", NIGHT_TIME, time="03:00:00")
+
+    assert state(hass, NIGHT_TIME) == "07:00:00"
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"new_sleep": "off"}))
+    await call(hass, "switch", "turn_off", NIGHT)
+    assert state(hass, NIGHT_TIME) == "07:00:00"
+
+
+async def test_description_is_exposed(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon())
+
+    powerful = hass.states.get(POWERFUL)
+    assert powerful is not None
+    assert powerful.attributes["description"].startswith("Quickly change the room temperature")
+
+
+async def test_toggle_without_reported_value_shows_its_default(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    raw = aircon()
+    options = raw["aircon"]["range"]["extras"][4]["options"]
+    options[0]["default"] = False
+    options[1]["default"] = True
+
+    await setup(hass, aioclient_mock, raw)
+
+    assert state(hass, POWERFUL) == STATE_ON
+    assert state(hass, HOT_AIRFLOW) == STATE_OFF
 
 
 async def test_unknown_extra_type_creates_no_entity(

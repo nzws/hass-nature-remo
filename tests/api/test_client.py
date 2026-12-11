@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import patch
 
 import aiohttp
 import pytest
@@ -19,7 +20,7 @@ from custom_components.nature_remo_cloud.api.errors import (
     RateLimitError,
     RequestRejectedError,
 )
-from custom_components.nature_remo_cloud.api.models import AirConAppliance, IrAppliance
+from custom_components.nature_remo_cloud.api.models import AirConAppliance, OtherAppliance
 from tests.conftest import load_fixture
 
 BASE = "https://api.nature.global"
@@ -46,7 +47,7 @@ async def test_get_appliances_sends_bearer_and_parses(
     aircon, ir = await client.get_appliances()
 
     assert isinstance(aircon, AirConAppliance)
-    assert isinstance(ir, IrAppliance)
+    assert isinstance(ir, OtherAppliance)
     method, url, _, headers = last_call(aioclient_mock)
     assert (method, url) == ("GET", f"{BASE}/1/appliances")
     assert headers["Authorization"] == "Bearer token-abc"
@@ -270,3 +271,75 @@ async def test_200_wrong_shape_raises_api_error(
         await client.get_appliances()
     with pytest.raises(ApiError):
         await client.update_aircon("a1", AirConChange(mode="cool"))
+
+
+@pytest.mark.parametrize(
+    ("identifier", "path"),
+    [
+        ("../devices/victim/delete?", "..%2Fdevices%2Fvictim%2Fdelete%3F"),
+        ("../appliances/x/delete#", "..%2Fappliances%2Fx%2Fdelete%23"),
+        ("a b", "a%20b"),
+    ],
+)
+async def test_ids_cannot_change_the_request_path(
+    client: NatureRemoClient, aioclient_mock: AiohttpClientMocker, identifier: str, path: str
+) -> None:
+    aioclient_mock.post(f"{BASE}/1/signals/{path}/send", json={})
+    aioclient_mock.post(
+        f"{BASE}/2/appliances/{path}/aircon_settings", json=load_fixture("appliances")[0]
+    )
+    aioclient_mock.post(f"{BASE}/1/appliances/{path}/light", json={})
+    aioclient_mock.post(f"{BASE}/1/appliances/{path}/tv", json={})
+
+    await client.send_signal(identifier)
+    await client.update_aircon(identifier, AirConChange(mode="cool"))
+    await client.send_light_button(identifier, "on")
+    await client.send_tv_button(identifier, "power")
+
+    assert [call[1].raw_path for call in aioclient_mock.mock_calls] == [
+        f"/1/signals/{path}/send",
+        f"/2/appliances/{path}/aircon_settings",
+        f"/1/appliances/{path}/light",
+        f"/1/appliances/{path}/tv",
+    ]
+
+
+async def test_redirects_are_not_followed(
+    client: NatureRemoClient, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.post(
+        f"{BASE}/1/signals/s1/send",
+        status=307,
+        headers={"Location": "/1/appliances/victim/delete"},
+    )
+
+    with (
+        patch.object(client._session, "request", wraps=client._session.request) as request,
+        pytest.raises(ApiError) as excinfo,
+    ):
+        await client.send_signal("s1")
+
+    assert excinfo.value.status == 307
+    assert request.call_args.kwargs["allow_redirects"] is False
+
+
+async def test_undecodable_error_body_still_maps_the_status(
+    client: NatureRemoClient, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(f"{BASE}/1/devices", status=401, content=b"\xff\xfe\xfa")
+
+    with pytest.raises(AuthError):
+        await client.get_devices()
+
+
+async def test_429_without_headers_blocks_the_budget(
+    client: NatureRemoClient, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(f"{BASE}/1/devices", status=429)
+
+    with pytest.raises(RateLimitError) as excinfo:
+        await client.get_devices()
+
+    assert client.budget.remaining == 0
+    assert client.budget.reset_at is not None
+    assert excinfo.value.reset_at == client.budget.reset_at

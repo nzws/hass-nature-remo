@@ -10,16 +10,15 @@ from custom_components.nature_remo_cloud.api.models import (
     AbsoluteTemperatures,
     AirConAppliance,
     ChoiceExtra,
-    IrAppliance,
     LightAppliance,
     MalformedAppliance,
     NoTemperature,
+    OtherAppliance,
     RelativeTemperatures,
     TimeExtra,
     ToggleExtra,
     TvAppliance,
     UnknownExtra,
-    UnsupportedAppliance,
     nearest,
     parse_appliance,
     parse_appliances,
@@ -155,7 +154,7 @@ def test_aircon_identity() -> None:
 def test_ir_appliance_signals() -> None:
     appliance = parse_appliance(load_fixture("appliances")[1])
 
-    assert isinstance(appliance, IrAppliance)
+    assert isinstance(appliance, OtherAppliance)
     assert [(s.id, s.name) for s in appliance.signals] == [
         ("signal-1", "Signal 1"),
         ("signal-2", "Signal 2"),
@@ -176,15 +175,15 @@ def test_light_and_tv() -> None:
     assert [s.name for s in tv.signals] == ["Subtitles"]
 
 
-def test_unknown_type_is_unsupported() -> None:
-    raw = raw_aircon()
+def test_unknown_type_keeps_its_signals() -> None:
+    raw = copy.deepcopy(load_fixture("appliances")[1])
     raw["type"] = "EL_SMART_METER"
 
     appliance = parse_appliance(raw)
 
-    assert appliance == UnsupportedAppliance(
-        id="appliance-ac-1", nickname="AC appliance 1", type="EL_SMART_METER"
-    )
+    assert isinstance(appliance, OtherAppliance)
+    assert appliance.type == "EL_SMART_METER"
+    assert len(appliance.signals) == 3
 
 
 def test_malformed_appliance_keeps_id() -> None:
@@ -194,14 +193,56 @@ def test_malformed_appliance_keeps_id() -> None:
     first, second = parse_appliances(raws)
 
     assert first == MalformedAppliance(id="appliance-ac-1")
-    assert isinstance(second, IrAppliance)
+    assert isinstance(second, OtherAppliance)
 
 
-def test_element_without_id_is_dropped() -> None:
-    raws = copy.deepcopy(load_fixture("appliances"))
-    del raws[0]["id"]
+@pytest.mark.parametrize("junk", ["junk", None, {"nickname": "no id"}, {"id": 5}])
+def test_element_without_id_fails_the_whole_list(junk: object) -> None:
+    """Dropping it would make a listed appliance look deleted."""
+    with pytest.raises(ValueError, match="id"):
+        parse_appliances([*load_fixture("appliances"), junk])
+    with pytest.raises(ValueError, match="id"):
+        parse_devices([*load_fixture("devices"), junk])
 
-    assert [a.id for a in parse_appliances([*raws, "junk", None])] == ["appliance-ir-1"]
+
+def test_null_lists_are_empty() -> None:
+    assert parse_appliances(None) == ()
+    assert parse_devices(None) == ()
+
+
+@pytest.mark.parametrize(
+    "path", [("settings", "mode"), ("aircon", "range"), ("aircon", "range", "modes", "cool")]
+)
+def test_wrong_typed_aircon_fields_are_malformed(path: tuple[str, ...]) -> None:
+    raw = raw_aircon()
+    target: Any = raw
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = 5
+
+    assert parse_appliance(raw) == MalformedAppliance(id="appliance-ac-1")
+
+
+def test_wrong_typed_parent_device_id_is_ignored() -> None:
+    raw = raw_aircon()
+    raw["device"]["id"] = 5
+
+    assert aircon(raw).device_id is None
+
+
+def test_toggle_extra_default() -> None:
+    raw = raw_aircon()
+    options = raw["aircon"]["range"]["extras"][1]["options"]
+    options[0]["default"] = False
+    options[1]["default"] = True
+
+    extras = aircon(raw).extras
+
+    hotwind, powerful = extras[1], extras[4]
+    assert isinstance(hotwind, ToggleExtra)
+    assert hotwind.default_on is True
+    assert isinstance(powerful, ToggleExtra)
+    assert powerful.default_on is False
 
 
 def _add_future_field(value: Any) -> Any:
@@ -269,7 +310,7 @@ def test_user() -> None:
     assert (user.id, user.nickname) == ("user-1", "Test User")
 
 
-@pytest.mark.parametrize("raw", [{"message": "x"}, None, "text"])
+@pytest.mark.parametrize("raw", [{"message": "x"}, "text"])
 def test_non_list_raises(raw: object) -> None:
     with pytest.raises(ValueError, match="list"):
         parse_appliances(raw)

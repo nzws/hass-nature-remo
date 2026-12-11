@@ -10,7 +10,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import LIGHT_LUX, PERCENTAGE, UnitOfTemperature
+from homeassistant.const import PERCENTAGE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -48,9 +48,9 @@ SENSORS = (
         value=lambda reading: reading.value,
     ),
     RemoSensorDescription(
+        # A relative brightness: Nature does not document a unit, so it is not lux.
         key="illuminance",
-        device_class=SensorDeviceClass.ILLUMINANCE,
-        native_unit_of_measurement=LIGHT_LUX,
+        translation_key="illuminance",
         state_class=SensorStateClass.MEASUREMENT,
         reading=lambda device: device.illuminance,
         value=lambda reading: reading.value,

@@ -9,6 +9,7 @@ import asyncio
 import json
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import aiohttp
 
@@ -47,7 +48,9 @@ class Probe:
 
     async def read(self) -> dict[str, Any]:
         """Fetch the first air conditioner."""
-        async with self._session.get(f"{BASE_URL}/1/appliances", headers=self._headers) as response:
+        async with self._session.get(
+            f"{BASE_URL}/1/appliances", headers=self._headers, allow_redirects=False
+        ) as response:
             appliances = await response.json()
         aircon: dict[str, Any] = next(a for a in appliances if a["type"] == "AC")
         self._appliance_id = aircon["id"]
@@ -57,9 +60,10 @@ class Probe:
         """Post form fields to aircon_settings and print the outcome."""
         await asyncio.sleep(PAUSE_SECONDS)
         async with self._session.post(
-            f"{BASE_URL}/{version}/appliances/{self._appliance_id}/aircon_settings",
+            f"{BASE_URL}/{version}/appliances/{quote(self._appliance_id, safe='')}/aircon_settings",
             headers=self._headers,
             data=form,
+            allow_redirects=False,
         ) as response:
             status = response.status
             remaining = response.headers.get("X-Rate-Limit-Remaining")
@@ -81,8 +85,15 @@ async def main() -> None:
         print(f"[0 initial] settings={json.dumps(initial)}")
         modes = (await probe.read())["aircon"]["range"]["modes"][initial["mode"]]
         temps = [t for t in modes["temp"] if t]
+        if initial["temp"] not in temps or len(temps) < 2:
+            raise SystemExit("Start the probe in a mode with a settable temperature, such as heat.")
         index = temps.index(initial["temp"])
         other_temp = temps[index + 1] if index + 1 < len(temps) else temps[index - 1]
+        active_extras = {
+            f"extra.{extra_id}": value
+            for extra_id, value in (initial.get("extra") or {}).items()
+            if value != "off"
+        }
         other_vol = next((v for v in modes["vol"] if v != initial["vol"]), "")
         other_dir = next((d for d in modes["dir"] if d != initial["dir"]), "")
         try:
@@ -103,7 +114,7 @@ async def main() -> None:
             )
             await probe.write("8 v1 response shape", 1, button="power-off")
         finally:
-            await probe.write(
+            restored = await probe.write(
                 "9 restore",
                 2,
                 operation_mode=initial["mode"],
@@ -112,8 +123,13 @@ async def main() -> None:
                 air_direction=initial["dir"],
                 air_direction_h=initial["dirh"],
                 button=initial["button"],
+                **active_extras,
             )
             print(f"[10 final GET] {summarize(await probe.read())}")
+            if restored is None:
+                raise SystemExit(
+                    "The initial settings were NOT restored. Check the air conditioner."
+                )
 
 
 if __name__ == "__main__":

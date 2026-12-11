@@ -14,6 +14,34 @@ BASE_URL = "https://api.nature.global"
 
 DROPPED_KEYS = frozenset({"users", "commissionee_fabrics", "heatstroke_alert"})
 
+# Only these appliance fields are kept. Other types carry identifiers of their
+# own (BLE addresses, lock ids), and a new field must not reach a fixture unseen.
+APPLIANCE_KEYS = frozenset(
+    {
+        "id",
+        "device",
+        "model",
+        "type",
+        "nickname",
+        "image",
+        "settings",
+        "aircon",
+        "signals",
+        "light",
+        "tv",
+    }
+)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects, which would forward the access token to another URL."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
 
 class Anonymizer:
     """Replace identifying values with stable aliases, by first appearance."""
@@ -44,7 +72,7 @@ class Anonymizer:
         return out
 
     def appliance(self, raw: dict[str, Any]) -> dict[str, Any]:
-        out = dict(raw)
+        out = {key: value for key, value in raw.items() if key in APPLIANCE_KEYS}
         kind = str(raw["type"]).lower()
         out["id"] = self.alias(f"appliance-{kind}", raw["id"], f"appliance-{kind}-{{n}}")
         out["nickname"] = self.alias(
@@ -82,7 +110,7 @@ def fetch(token: str, path: str) -> Any:
     request = urllib.request.Request(
         f"{BASE_URL}{path}", headers={"Authorization": f"Bearer {token}"}
     )
-    with urllib.request.urlopen(request, timeout=10) as response:
+    with _OPENER.open(request, timeout=10) as response:
         return json.load(response)
 
 
@@ -95,12 +123,17 @@ def main() -> None:
     """Capture and anonymize the three read endpoints."""
     token = read_token()
     anonymizer = Anonymizer()
-    FIXTURES.mkdir(parents=True, exist_ok=True)
 
+    # Fetch everything before writing anything, so a failure cannot leave
+    # fixtures from two different moments side by side.
     user = fetch(token, "/1/users/me")
+    devices = fetch(token, "/1/devices")
+    appliances = fetch(token, "/1/appliances")
+
+    FIXTURES.mkdir(parents=True, exist_ok=True)
     write("user", {"id": "user-1", "nickname": "Test User"} if user else user)
-    write("devices", [anonymizer.device(d) for d in fetch(token, "/1/devices")])
-    write("appliances", [anonymizer.appliance(a) for a in fetch(token, "/1/appliances")])
+    write("devices", [anonymizer.device(device) for device in devices])
+    write("appliances", [anonymizer.appliance(appliance) for appliance in appliances])
 
 
 if __name__ == "__main__":

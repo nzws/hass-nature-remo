@@ -85,6 +85,12 @@ class TvButton(ApplianceEntity[TvAppliance], ButtonEntity):
         self._button = name
         self._attr_name = button_label(name)
 
+    @property
+    def available(self) -> bool:
+        """Return whether the appliance still has the preset."""
+        appliance = self.appliance
+        return super().available and appliance is not None and self._button in appliance.buttons
+
     async def async_press(self) -> None:
         """Press the button."""
         await self.coordinator.async_send_tv(self._appliance_id, self._button)
@@ -97,6 +103,12 @@ class LightButton(ApplianceEntity[LightAppliance], ButtonEntity):
         super().__init__(coordinator, appliance_id, f"button_{name}", LightAppliance)
         self._button = name
         self._attr_name = button_label(name)
+
+    @property
+    def available(self) -> bool:
+        """Return whether the appliance still has the preset."""
+        appliance = self.appliance
+        return super().available and appliance is not None and self._button in appliance.buttons
 
     async def async_press(self) -> None:
         """Press the button."""

@@ -63,11 +63,14 @@ class AutoTemperatureOffset(ApplianceEntity[AirConAppliance], NumberEntity):
 
     @property
     def _range(self) -> tuple[TemperatureValue, ...] | None:
-        """Return the offsets of the appliance's relative mode, whatever the current mode."""
+        """Return the offsets of the current mode, or of any relative mode while not in one.
+
+        The fallback keeps the range meaningful while the entity is unavailable.
+        """
         appliance = self.appliance
         if appliance is None:
             return None
-        return next(
+        return relative_values(appliance) or next(
             (
                 mode.temperature.values
                 for mode in appliance.modes.values()

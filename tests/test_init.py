@@ -85,7 +85,10 @@ async def test_removing_the_entry_deletes_stored_functions(
     appliances[0]["settings"]["extra"] = {"humid": "continuous"}
     entry = await setup_integration(hass, aioclient_mock, appliances=appliances)
     key = f"{DOMAIN}.{entry.entry_id}"
-    assert hass_storage[key]["data"] == {"appliance-ac-1": {"warm": {"humid": "continuous"}}}
+    assert hass_storage[key]["data"] == {
+        "choices": {"appliance-ac-1": {"warm": {"humid": "continuous"}}},
+        "times": {},
+    }
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()

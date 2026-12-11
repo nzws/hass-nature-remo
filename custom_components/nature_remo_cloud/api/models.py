@@ -69,6 +69,7 @@ class ToggleExtra:
     text: str
     description: str
     available: bool
+    default_on: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,16 +170,9 @@ class TvAppliance(ApplianceBase):
 
 
 @dataclass(frozen=True, slots=True)
-class IrAppliance(ApplianceBase):
-    """An appliance that only has learned signals."""
+class OtherAppliance(ApplianceBase):
+    """An appliance of any other type. Only its learned signals are used."""
 
-
-@dataclass(frozen=True, slots=True)
-class UnsupportedAppliance:
-    """An appliance of a type this integration does not handle."""
-
-    id: str
-    nickname: str
     type: str
 
 
@@ -190,12 +184,7 @@ class MalformedAppliance:
 
 
 type Appliance = (
-    AirConAppliance
-    | LightAppliance
-    | TvAppliance
-    | IrAppliance
-    | UnsupportedAppliance
-    | MalformedAppliance
+    AirConAppliance | LightAppliance | TvAppliance | OtherAppliance | MalformedAppliance
 )
 
 
@@ -242,30 +231,36 @@ def parse_user(raw: object) -> User:
     return User(id=raw["id"], nickname=_text(raw.get("nickname")))
 
 
-def parse_devices(raw: object) -> tuple[RemoDevice, ...]:
-    """Parse the response of GET /1/devices. Unusable elements are dropped."""
+def _elements(raw: object, what: str) -> list[dict[str, Any]]:
+    """Return the objects of a list response.
+
+    The API sends null for an empty list. An element without an id fails the
+    whole response: dropping it would make something the API still lists look
+    deleted, and its device would be removed.
+    """
+    if raw is None:
+        return []
     if not isinstance(raw, list):
-        raise ValueError("expected a list of devices")
+        raise ValueError(f"expected a list of {what}")
+    for element in raw:
+        if not isinstance(element, dict) or not isinstance(element.get("id"), str):
+            raise ValueError(f"an element in the list of {what} has no id")
+    return raw
+
+
+def parse_devices(raw: object) -> tuple[RemoDevice, ...]:
+    """Parse the response of GET /1/devices."""
     return tuple(
-        _device(cast(wire.DeviceResponse, element))
-        for element in raw
-        if isinstance(element, dict) and isinstance(element.get("id"), str)
+        _device(cast(wire.DeviceResponse, element)) for element in _elements(raw, "devices")
     )
 
 
 def parse_appliances(raw: object) -> tuple[Appliance, ...]:
     """Parse the response of GET /1/appliances.
 
-    An element without an id is dropped. An element with an id is always
-    represented, as MalformedAppliance when it cannot be parsed.
+    Every element is represented, as MalformedAppliance when it cannot be parsed.
     """
-    if not isinstance(raw, list):
-        raise ValueError("expected a list of appliances")
-    return tuple(
-        parse_appliance(element)
-        for element in raw
-        if isinstance(element, dict) and isinstance(element.get("id"), str)
-    )
+    return tuple(parse_appliance(element) for element in _elements(raw, "appliances"))
 
 
 def parse_appliance(raw: object) -> Appliance:
@@ -393,7 +388,8 @@ def _extra(raw: wire.AirConExtraResponse) -> AirConExtra:
             if isinstance(option, dict) and isinstance(option.get("value"), str)
         )
         if {option.value for option in options} == {"off", "on"}:
-            return ToggleExtra(extra_id, text, description, available)
+            default_on = any(option.default and option.value == "on" for option in options)
+            return ToggleExtra(extra_id, text, description, available, default_on)
         return ChoiceExtra(extra_id, text, description, available, options)
     return UnknownExtra(extra_id, text, description, available, kind)
 
@@ -405,8 +401,11 @@ def _settings(raw: wire.AirconSettingsResponse) -> AirConSettings:
         if isinstance(raw_extras, dict)
         else {}
     )
+    mode = raw["mode"]
+    if not isinstance(mode, str):
+        raise TypeError("settings without a mode")
     return AirConSettings(
-        mode=raw["mode"],
+        mode=mode,
         temperature=_text(raw.get("temp")),
         temperature_unit=_text(raw.get("temp_unit")),
         volume=_text(raw.get("vol")),
@@ -423,7 +422,9 @@ def _appliance(raw: wire.ApplianceResponse) -> Appliance:
     nickname = _text(raw.get("nickname"))
     kind = raw["type"]
     device = raw.get("device")
-    device_id = device["id"] if isinstance(device, dict) else None
+    device_id = device.get("id") if isinstance(device, dict) else None
+    if not isinstance(device_id, str):
+        device_id = None
     signals = _signals(raw.get("signals"))
 
     if kind == "AC":
@@ -478,6 +479,6 @@ def _appliance(raw: wire.ApplianceResponse) -> Appliance:
             signals=signals,
             buttons=_button_names(tv.get("buttons")),
         )
-    if kind == "IR":
-        return IrAppliance(id=appliance_id, nickname=nickname, device_id=device_id, signals=signals)
-    return UnsupportedAppliance(id=appliance_id, nickname=nickname, type=_text(kind))
+    return OtherAppliance(
+        id=appliance_id, nickname=nickname, device_id=device_id, signals=signals, type=_text(kind)
+    )
