@@ -106,6 +106,9 @@
     },
     "extra_not_available": {
       "message": "This function is not available right now. It may conflict with the current mode or another active function, or the air conditioner is off."
+    },
+    "preset_not_available": {
+      "message": "The appliance no longer has this button."
     }
   }
 }

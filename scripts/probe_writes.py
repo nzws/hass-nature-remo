@@ -44,7 +44,8 @@ class Probe:
     def __init__(self, session: aiohttp.ClientSession, token: str) -> None:
         self._session = session
         self._headers = {"Authorization": f"Bearer {token}"}
-        self._appliance_id = ""
+        # None until the first read picks the unit. An id is never empty.
+        self._appliance_id: str | None = None
 
     async def read(self) -> dict[str, Any]:
         """Fetch the air conditioner under test: the first one, then always the same one."""
@@ -55,19 +56,25 @@ class Probe:
         # The first read picks the target. Later reads must find the same one:
         # switching to another unit would apply one unit's settings to the other.
         aircon: dict[str, Any] | None = next(
-            (a for a in appliances if a["type"] == "AC" and self._appliance_id in ("", a["id"])),
+            (a for a in appliances if a["type"] == "AC" and self._appliance_id in (None, a["id"])),
             None,
         )
         if aircon is None:
             raise SystemExit("The air conditioner under test is no longer listed.")
-        self._appliance_id = aircon["id"]
+        identifier = aircon["id"]
+        if not isinstance(identifier, str) or identifier in ("", ".", ".."):
+            raise SystemExit("The air conditioner has no usable id.")
+        self._appliance_id = identifier
         return aircon
 
     async def write(self, label: str, version: int, **form: str) -> Any:
         """Post form fields to aircon_settings and print the outcome."""
         await asyncio.sleep(PAUSE_SECONDS)
+        if self._appliance_id is None:
+            raise SystemExit("Read the air conditioner before writing to it.")
+        segment = quote(self._appliance_id, safe="")
         async with self._session.post(
-            f"{BASE_URL}/{version}/appliances/{quote(self._appliance_id, safe='')}/aircon_settings",
+            f"{BASE_URL}/{version}/appliances/{segment}/aircon_settings",
             headers=self._headers,
             data=form,
             allow_redirects=False,

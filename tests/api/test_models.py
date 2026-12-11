@@ -350,3 +350,14 @@ def test_non_finite_temperature_options_are_ignored() -> None:
 
     assert isinstance(cool, AbsoluteTemperatures)
     assert [v.raw for v in cool.values] == ["18", "19"]
+
+
+def test_duplicate_ids_fail_the_whole_list() -> None:
+    """Collapsing them would make one of two listed devices look deleted."""
+    appliances = load_fixture("appliances")
+    devices = load_fixture("devices")
+
+    with pytest.raises(ValueError, match="duplicate"):
+        parse_appliances([*appliances, {**appliances[1], "id": appliances[0]["id"]}])
+    with pytest.raises(ValueError, match="duplicate"):
+        parse_devices([*devices, {**devices[1], "id": devices[0]["id"]}])

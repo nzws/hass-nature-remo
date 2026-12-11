@@ -121,3 +121,14 @@ def test_exhausted_with_reset_uses_it(budget: RateLimitBudget) -> None:
     budget.exhausted(RESET)
 
     assert (budget.remaining, budget.reset_at) == (0, RESET)
+
+
+def test_expired_reset_is_not_reused_for_a_new_count(budget: RateLimitBudget, clock: Clock) -> None:
+    budget.record(9, RESET)
+    clock.now = RESET + timedelta(seconds=1)
+
+    budget.record(3, None)
+
+    assert budget.reset_at == clock.now + timedelta(minutes=5)
+    with pytest.raises(RateLimitError):
+        budget.reserve(1, Priority.COMMAND)

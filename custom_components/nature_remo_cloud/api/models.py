@@ -235,9 +235,10 @@ def parse_user(raw: object) -> User:
 def _elements(raw: object, what: str) -> list[dict[str, Any]]:
     """Return the objects of a list response.
 
-    The API sends null for an empty list. An element without an id fails the
-    whole response: dropping it would make something the API still lists look
-    deleted, and its device would be removed.
+    The API sends null for an empty list. An element without an id, or two
+    elements with the same id, fail the whole response: dropping or merging
+    them would make something the API still lists look deleted, and its
+    device would be removed.
     """
     if raw is None:
         return []
@@ -246,6 +247,8 @@ def _elements(raw: object, what: str) -> list[dict[str, Any]]:
     for element in raw:
         if not isinstance(element, dict) or not _is_id(element.get("id")):
             raise ValueError(f"an element in the list of {what} has no id")
+    if len({element["id"] for element in raw}) != len(raw):
+        raise ValueError(f"duplicate ids in the list of {what}")
     return raw
 
 

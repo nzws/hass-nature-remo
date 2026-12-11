@@ -296,6 +296,7 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
         async with self._lock:
             light = self._appliance(appliance_id, LightAppliance)
             button = resolve(light)
+            self._require_preset(button, light.buttons)
             reported = await self._send(lambda: self.client.send_light_button(appliance_id, button))
             if reported is None:
                 reported = {"on": True, "off": False}.get(button, light.power_on)
@@ -304,7 +305,7 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
     async def async_send_tv(self, appliance_id: str, button: str) -> None:
         """Press a TV button."""
         async with self._lock:
-            self._appliance(appliance_id, TvAppliance)
+            self._require_preset(button, self._appliance(appliance_id, TvAppliance).buttons)
             await self._send(lambda: self.client.send_tv_button(appliance_id, button))
             self._set_state(ConnectionState.OK)
 
@@ -323,6 +324,18 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
                 translation_domain=DOMAIN, translation_key="appliance_unavailable"
             )
         return appliance
+
+    @staticmethod
+    def _require_preset(button: str, buttons: tuple[str, ...]) -> None:
+        """Refuse a preset the appliance no longer lists.
+
+        Checked under the lock: the entity's availability was evaluated before
+        the command started waiting, and a poll may have changed the list since.
+        """
+        if button not in buttons:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="preset_not_available"
+            )
 
     async def _send[T](self, request: Callable[[], Awaitable[T]]) -> T:
         try:

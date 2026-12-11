@@ -62,8 +62,13 @@ class RateLimitBudget:
         if remaining is None:
             return
         self.remaining = remaining
-        # A count without a reset time still has to expire some day.
-        self.reset_at = reset_at or self.reset_at or self._now() + WINDOW
+        if reset_at is None:
+            # A count without a reset time still has to expire some day. An
+            # earlier reset time is kept only while it lies ahead: paired with
+            # a past one, the new count would be thrown away at once.
+            now = self._now()
+            reset_at = self.reset_at if self.reset_at and self.reset_at > now else now + WINDOW
+        self.reset_at = reset_at
 
     def exhausted(self, reset_at: datetime | None) -> None:
         """Record that the server refused a request for the limit.

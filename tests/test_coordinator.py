@@ -548,3 +548,43 @@ async def test_malformed_write_response_keeps_the_snapshot(
 
     assert excinfo.value.translation_key == "cannot_connect"
     assert aircon_settings(ready).temperature == "22"
+
+
+async def test_queued_preset_is_checked_against_the_latest_buttons(
+    hass: HomeAssistant, ready: NatureRemoCoordinator, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A command that waited for a poll must not press a button the poll removed."""
+    release = asyncio.Event()
+    started = asyncio.Event()
+    appliances = copy.deepcopy(all_appliances())
+    for appliance in appliances:
+        if appliance["id"] == "appliance-light-1":
+            appliance["light"]["buttons"] = [{"name": "onoff", "image": "i", "label": "x"}]
+        if appliance["id"] == "appliance-tv-1":
+            appliance["tv"]["buttons"] = []
+
+    async def slow_devices(method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        started.set()
+        await release.wait()
+        return AiohttpClientMockResponse(method, url, json=load_fixture("devices"))
+
+    aioclient_mock.get(DEVICES, side_effect=slow_devices)
+    aioclient_mock.get(APPLIANCES, json=appliances)
+    aioclient_mock.post(LIGHT, json={})
+    tv_url = f"{BASE}/1/appliances/appliance-tv-1/tv"
+    aioclient_mock.post(tv_url, json={})
+
+    poll = hass.async_create_task(ready.async_refresh())
+    await started.wait()
+    light = hass.async_create_task(ready.async_send_light("appliance-light-1", lambda _l: "on"))
+    tv = hass.async_create_task(ready.async_send_tv("appliance-tv-1", "mute"))
+    await asyncio.sleep(0)
+    release.set()
+    await poll
+    for task in (light, tv):
+        with pytest.raises(HomeAssistantError) as excinfo:
+            await task
+        assert excinfo.value.translation_key == "preset_not_available"
+
+    assert calls(aioclient_mock, LIGHT) == []
+    assert calls(aioclient_mock, tv_url) == []
