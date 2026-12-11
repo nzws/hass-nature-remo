@@ -179,9 +179,14 @@ class OtherAppliance(ApplianceBase):
 
 @dataclass(frozen=True, slots=True)
 class MalformedAppliance:
-    """An appliance the API returned in a shape that could not be parsed."""
+    """An appliance the API returned in a shape that could not be parsed.
+
+    Its signal ids are kept, as far as they can be read, so that they still
+    count when checking that no two appliances share a signal.
+    """
 
     id: str
+    signal_ids: tuple[str, ...]
 
 
 type Appliance = (
@@ -275,11 +280,14 @@ def parse_appliance(raw: object) -> Appliance:
     try:
         return _appliance(cast(wire.ApplianceResponse, raw))
     except KeyError, TypeError, ValueError, AttributeError:
-        return MalformedAppliance(id=appliance_id)
+        return MalformedAppliance(
+            id=appliance_id, signal_ids=tuple(signal.id for signal in _signals(raw.get("signals")))
+        )
 
 
 def _is_id(value: object) -> bool:
-    return isinstance(value, str) and value != ""
+    """Return whether a value can identify something and be put in a request path."""
+    return isinstance(value, str) and value not in ("", ".", "..")
 
 
 def _text(value: object) -> str:
@@ -408,6 +416,18 @@ def _extra(raw: wire.AirConExtraResponse) -> AirConExtra:
     return UnknownExtra(extra_id, text, description, available, kind)
 
 
+def _extras(raw: object) -> tuple[AirConExtra, ...]:
+    extras = tuple(
+        _extra(cast(wire.AirConExtraResponse, extra))
+        for extra in (raw if isinstance(raw, list) else [])
+        if isinstance(extra, dict) and isinstance(extra.get("id"), str)
+    )
+    # Two functions with one id could not be told apart when a command is sent.
+    if len({extra.id for extra in extras}) != len(extras):
+        raise ValueError("two extras share an id")
+    return extras
+
+
 def _settings(raw: wire.AirconSettingsResponse) -> AirConSettings:
     raw_extras = raw.get("extra")
     extras = (
@@ -461,11 +481,7 @@ def _appliance(raw: wire.ApplianceResponse) -> Appliance:
             model_name=(_text(model.get("name")) or None) if isinstance(model, dict) else None,
             temperature_unit=_text(aircon.get("tempUnit")),
             modes=MappingProxyType({name: _mode(mode) for name, mode in modes.items()}),
-            extras=tuple(
-                _extra(extra)
-                for extra in raw_extras
-                if isinstance(extra, dict) and isinstance(extra.get("id"), str)
-            ),
+            extras=_extras(raw_extras),
             settings=_settings(settings),
         )
     if kind == "LIGHT":

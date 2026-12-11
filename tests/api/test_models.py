@@ -192,11 +192,13 @@ def test_malformed_appliance_keeps_id() -> None:
 
     first, second = parse_appliances(raws)
 
-    assert first == MalformedAppliance(id="appliance-ac-1")
+    assert first == MalformedAppliance(id="appliance-ac-1", signal_ids=())
     assert isinstance(second, OtherAppliance)
 
 
-@pytest.mark.parametrize("junk", ["junk", None, {"nickname": "no id"}, {"id": 5}, {"id": ""}])
+@pytest.mark.parametrize(
+    "junk", ["junk", None, {"nickname": "no id"}, {"id": 5}, {"id": ""}, {"id": "."}, {"id": ".."}]
+)
 def test_element_without_id_fails_the_whole_list(junk: object) -> None:
     """Dropping it would make a listed appliance look deleted."""
     with pytest.raises(ValueError, match="id"):
@@ -220,7 +222,7 @@ def test_wrong_typed_aircon_fields_are_malformed(path: tuple[str, ...]) -> None:
         target = target[key]
     target[path[-1]] = 5
 
-    assert parse_appliance(raw) == MalformedAppliance(id="appliance-ac-1")
+    assert parse_appliance(raw) == MalformedAppliance(id="appliance-ac-1", signal_ids=())
 
 
 def test_wrong_typed_parent_device_id_is_ignored() -> None:
@@ -361,3 +363,21 @@ def test_duplicate_ids_fail_the_whole_list() -> None:
         parse_appliances([*appliances, {**appliances[1], "id": appliances[0]["id"]}])
     with pytest.raises(ValueError, match="duplicate"):
         parse_devices([*devices, {**devices[1], "id": devices[0]["id"]}])
+
+
+def test_malformed_appliance_keeps_its_signal_ids() -> None:
+    """They still take part in the check that no two appliances share a signal."""
+    raw = raw_aircon()
+    raw["aircon"] = None
+    raw["signals"] = [{"id": "s-1", "name": "x", "image": "i"}, {"id": 5}, "junk"]
+
+    assert parse_appliance(raw) == MalformedAppliance(id="appliance-ac-1", signal_ids=("s-1",))
+
+
+def test_duplicate_extra_ids_make_the_appliance_malformed() -> None:
+    """Otherwise a control labelled as one function would send the other."""
+    raw = raw_aircon()
+    extras = raw["aircon"]["range"]["extras"]
+    extras[1]["id"] = extras[4]["id"]
+
+    assert isinstance(parse_appliance(raw), MalformedAppliance)

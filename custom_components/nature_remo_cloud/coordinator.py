@@ -29,9 +29,9 @@ from .api.errors import (
 from .api.models import (
     AirConAppliance,
     Appliance,
-    ApplianceBase,
     ChoiceExtra,
     LightAppliance,
+    MalformedAppliance,
     RemoDevice,
     TimeExtra,
     TvAppliance,
@@ -75,10 +75,13 @@ class Snapshot:
         if device_map.keys() & appliance_map.keys():
             raise ValueError("a device and an appliance share an id")
         signal_ids = [
-            signal.id
+            signal_id
             for appliance in appliance_map.values()
-            if isinstance(appliance, ApplianceBase)
-            for signal in appliance.signals
+            for signal_id in (
+                appliance.signal_ids
+                if isinstance(appliance, MalformedAppliance)
+                else [signal.id for signal in appliance.signals]
+            )
         ]
         if len(set(signal_ids)) != len(signal_ids):
             raise ValueError("two signals share an id")

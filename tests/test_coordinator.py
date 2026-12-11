@@ -636,3 +636,19 @@ async def test_write_response_with_a_colliding_signal_id_is_not_published(
 
     assert excinfo.value.translation_key == "cannot_connect"
     assert aircon_settings(ready).temperature == "22"
+
+
+async def test_signal_id_shared_with_a_malformed_appliance_fails_the_poll(
+    ready: NatureRemoCoordinator, aioclient_mock: AiohttpClientMocker
+) -> None:
+    before = ready.data
+    appliances = all_appliances()
+    appliances[0]["aircon"] = None
+    appliances[0]["signals"] = [{"id": "signal-1", "name": "x", "image": "i"}]
+    aioclient_mock.get(DEVICES, json=load_fixture("devices"))
+    aioclient_mock.get(APPLIANCES, json=appliances)
+
+    await ready.async_refresh()
+
+    assert ready.data is before
+    assert isinstance(ready.last_exception, UpdateFailed)
