@@ -1,0 +1,108 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Nature Remo に接続",
+        "description": "{token_url} でアクセストークンを作成し、ここに貼り付けてください。",
+        "data": {
+          "access_token": "アクセストークン"
+        },
+        "data_description": {
+          "access_token": "トークンは Home Assistant に保存され、Nature API にのみ送信されます。"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Nature Remo の再認証",
+        "description": "アクセストークンが拒否されました。同じアカウントで {token_url} から新しいトークンを作成し、ここに貼り付けてください。",
+        "data": {
+          "access_token": "アクセストークン"
+        },
+        "data_description": {
+          "access_token": "トークンは Home Assistant に保存され、Nature API にのみ送信されます。"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "アクセストークンが正しくありません。",
+      "cannot_connect": "Nature API に接続できませんでした。",
+      "rate_limited": "Nature API のリクエスト制限に達しました。5 分ほど待ってからもう一度お試しください。",
+      "unknown": "予期しないエラーが発生しました。Home Assistant のログを確認してください。"
+    },
+    "abort": {
+      "already_configured": "この Nature アカウントはすでに設定されています。",
+      "reauth_successful": "アクセストークンを更新しました。",
+      "wrong_account": "このトークンは別の Nature アカウントのものです。"
+    }
+  },
+  "entity": {
+    "number": {
+      "auto_temperature_offset": {
+        "name": "自動運転の温度調整"
+      }
+    },
+    "sensor": {
+      "last_motion": {
+        "name": "最終検知時刻"
+      }
+    },
+    "switch": {
+      "extra_powerful": {
+        "name": "パワフル"
+      },
+      "extra_hotwind": {
+        "name": "高温風"
+      },
+      "extra_autoclean": {
+        "name": "内部クリーン"
+      },
+      "extra_new_sleep": {
+        "name": "おやすみ運転"
+      }
+    },
+    "select": {
+      "extra_humid": {
+        "name": "加湿"
+      },
+      "extra_dehumid": {
+        "name": "除湿"
+      }
+    },
+    "time": {
+      "extra_new_sleep_time": {
+        "name": "おやすみ運転の起床時刻"
+      }
+    }
+  },
+  "exceptions": {
+    "rate_limited": {
+      "message": "Nature API のリクエスト制限に達しました。{reset_time} にリセットされます。"
+    },
+    "cannot_connect": {
+      "message": "Nature API に接続できませんでした。"
+    },
+    "request_rejected": {
+      "message": "Nature API がリクエストを拒否しました（ステータス {status}）。"
+    },
+    "auth_failed": {
+      "message": "アクセストークンが拒否されました。統合を再認証してください。"
+    },
+    "appliance_unavailable": {
+      "message": "この家電は現在利用できません。"
+    },
+    "temperature_not_settable": {
+      "message": "このモードでは温度を設定できません。温度を設定できるモードに変更するか、モードと温度を同時に指定してください。"
+    },
+    "offset_not_settable": {
+      "message": "温度調整は、エアコンが自動運転で動作しているときだけ設定できます。"
+    },
+    "mode_not_supported": {
+      "message": "このエアコンはモード {mode} に対応していません。"
+    },
+    "option_not_available": {
+      "message": "{option} は現在のモードでは選択できません。"
+    },
+    "extra_not_available": {
+      "message": "この機能は現在利用できません。現在のモードや他の有効な機能と競合しているか、エアコンの電源が入っていません。"
+    }
+  }
+}

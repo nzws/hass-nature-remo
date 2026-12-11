@@ -1,0 +1,41 @@
+{
+  "entity": {
+    "number": {
+      "auto_temperature_offset": {
+        "default": "mdi:thermometer-plus"
+      }
+    },
+    "select": {
+      "extra_humid": {
+        "default": "mdi:air-humidifier"
+      },
+      "extra_dehumid": {
+        "default": "mdi:air-humidifier-off"
+      }
+    },
+    "sensor": {
+      "last_motion": {
+        "default": "mdi:motion-sensor"
+      }
+    },
+    "switch": {
+      "extra_powerful": {
+        "default": "mdi:rocket-launch"
+      },
+      "extra_hotwind": {
+        "default": "mdi:heat-wave"
+      },
+      "extra_autoclean": {
+        "default": "mdi:shimmer"
+      },
+      "extra_new_sleep": {
+        "default": "mdi:sleep"
+      }
+    },
+    "time": {
+      "extra_new_sleep_time": {
+        "default": "mdi:alarm"
+      }
+    }
+  }
+}

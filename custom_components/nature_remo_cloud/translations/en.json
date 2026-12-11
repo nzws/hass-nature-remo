@@ -1,0 +1,108 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Nature Remo",
+        "description": "Create an access token at {token_url} and paste it here.",
+        "data": {
+          "access_token": "Access token"
+        },
+        "data_description": {
+          "access_token": "The token is stored in Home Assistant and only sent to the Nature API."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate Nature Remo",
+        "description": "The access token was rejected. Create a new one at {token_url} for the same account and paste it here.",
+        "data": {
+          "access_token": "Access token"
+        },
+        "data_description": {
+          "access_token": "The token is stored in Home Assistant and only sent to the Nature API."
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "The access token is not valid.",
+      "cannot_connect": "Could not reach the Nature API.",
+      "rate_limited": "The Nature API request limit is reached. Wait five minutes and try again.",
+      "unknown": "Unexpected error. Check the Home Assistant log."
+    },
+    "abort": {
+      "already_configured": "This Nature account is already set up.",
+      "reauth_successful": "The access token was updated.",
+      "wrong_account": "This token belongs to a different Nature account."
+    }
+  },
+  "entity": {
+    "number": {
+      "auto_temperature_offset": {
+        "name": "Auto temperature offset"
+      }
+    },
+    "sensor": {
+      "last_motion": {
+        "name": "Last motion"
+      }
+    },
+    "switch": {
+      "extra_powerful": {
+        "name": "Powerful"
+      },
+      "extra_hotwind": {
+        "name": "Hot airflow"
+      },
+      "extra_autoclean": {
+        "name": "Mold proof"
+      },
+      "extra_new_sleep": {
+        "name": "Night set mode"
+      }
+    },
+    "select": {
+      "extra_humid": {
+        "name": "Humidify"
+      },
+      "extra_dehumid": {
+        "name": "Dehumidify"
+      }
+    },
+    "time": {
+      "extra_new_sleep_time": {
+        "name": "Night set mode wake-up time"
+      }
+    }
+  },
+  "exceptions": {
+    "rate_limited": {
+      "message": "The Nature API request limit is reached. It resets at {reset_time}."
+    },
+    "cannot_connect": {
+      "message": "Could not reach the Nature API."
+    },
+    "request_rejected": {
+      "message": "The Nature API rejected the request (status {status})."
+    },
+    "auth_failed": {
+      "message": "The access token was rejected. Reauthenticate the integration."
+    },
+    "appliance_unavailable": {
+      "message": "The appliance is not available."
+    },
+    "temperature_not_settable": {
+      "message": "The temperature cannot be set in this mode. Change to a mode with a target temperature, or pass the mode together with the temperature."
+    },
+    "offset_not_settable": {
+      "message": "The offset can only be set while the air conditioner is running in auto mode."
+    },
+    "mode_not_supported": {
+      "message": "This air conditioner does not support the mode {mode}."
+    },
+    "option_not_available": {
+      "message": "The option {option} is not available in the current mode."
+    },
+    "extra_not_available": {
+      "message": "This function is not available right now. It may conflict with the current mode or another active function, or the air conditioner is off."
+    }
+  }
+}

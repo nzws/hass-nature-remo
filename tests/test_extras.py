@@ -1,0 +1,299 @@
+"""Tests for the vendor-specific air conditioner functions."""
+
+import asyncio
+import copy
+from typing import Any
+
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant, State
+from pytest_homeassistant_custom_component.common import mock_restore_cache
+from pytest_homeassistant_custom_component.test_util.aiohttp import (
+    AiohttpClientMocker,
+    AiohttpClientMockResponse,
+)
+
+from tests.conftest import BASE, DEVICES_URL, load_fixture, setup_integration
+
+AIRCON_URL = f"{BASE}/2/appliances/appliance-ac-1/aircon_settings"
+POWERFUL = "switch.ac_appliance_1_powerful"
+HOT_AIRFLOW = "switch.ac_appliance_1_hot_airflow"
+MOLD_PROOF = "switch.ac_appliance_1_mold_proof"
+NIGHT = "switch.ac_appliance_1_night_set_mode"
+NIGHT_TIME = "time.ac_appliance_1_night_set_mode_wake_up_time"
+HUMIDIFY = "select.ac_appliance_1_humidify"
+DEHUMIDIFY = "select.ac_appliance_1_dehumidify"
+
+
+def aircon(
+    extra: dict[str, str] | None = None,
+    availability: dict[str, str] | None = None,
+    **settings: Any,
+) -> dict[str, Any]:
+    raw: dict[str, Any] = copy.deepcopy(load_fixture("appliances")[0])
+    raw["settings"].update(settings)
+    if extra is not None:
+        raw["settings"]["extra"] = extra
+    for item in raw["aircon"]["range"]["extras"]:
+        if availability and item["id"] in availability:
+            item["availability"] = availability[item["id"]]
+    return raw
+
+
+async def setup(hass: HomeAssistant, mock: AiohttpClientMocker, raw: dict[str, Any]) -> Any:
+    entry = await setup_integration(hass, mock, appliances=[raw])
+    mock.mock_calls.clear()
+    return entry
+
+
+def state(hass: HomeAssistant, entity_id: str) -> str:
+    found = hass.states.get(entity_id)
+    assert found is not None, entity_id
+    return found.state
+
+
+def sent(mock: AiohttpClientMocker) -> list[dict[str, str]]:
+    return [call[2] for call in mock.mock_calls if str(call[1]) == AIRCON_URL]
+
+
+async def call(hass: HomeAssistant, domain: str, service: str, entity_id: str, **data: Any) -> None:
+    await hass.services.async_call(domain, service, {"entity_id": entity_id, **data}, blocking=True)
+
+
+async def test_entities_created_per_extra(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon())
+
+    assert state(hass, POWERFUL) == STATE_OFF
+    assert state(hass, HOT_AIRFLOW) == STATE_OFF
+    assert state(hass, NIGHT) == STATE_OFF
+    assert state(hass, NIGHT_TIME) == "21:00:00"
+    assert state(hass, HUMIDIFY) == "Off"
+    humidify = hass.states.get(HUMIDIFY)
+    assert humidify is not None
+    assert humidify.attributes["options"] == [
+        "Off",
+        "40%",
+        "45%",
+        "50%",
+        "Continuous",
+        "Beauty skin",
+    ]
+
+
+async def test_state_from_settings_extras(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(
+        hass,
+        aioclient_mock,
+        aircon(extra={"powerful": "on", "humid": "continuous", "new_sleep": "07:00"}),
+    )
+
+    assert state(hass, POWERFUL) == STATE_ON
+    assert state(hass, HOT_AIRFLOW) == STATE_OFF
+    assert state(hass, HUMIDIFY) == "Continuous"
+    assert state(hass, NIGHT) == STATE_ON
+    assert state(hass, NIGHT_TIME) == "07:00:00"
+
+
+async def test_time_extra_reported_off(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon(extra={"new_sleep": "off"}))
+
+    assert state(hass, NIGHT) == STATE_OFF
+    assert state(hass, NIGHT_TIME) == "21:00:00"
+
+
+async def test_switch_sends_extra(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    await setup(hass, aioclient_mock, aircon())
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"powerful": "on"}))
+
+    await call(hass, "switch", "turn_on", POWERFUL)
+    assert sent(aioclient_mock) == [{"extra.powerful": "on"}]
+    assert state(hass, POWERFUL) == STATE_ON
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"powerful": "off"}))
+    await call(hass, "switch", "turn_off", POWERFUL)
+    assert sent(aioclient_mock)[-1] == {"extra.powerful": "off"}
+    assert state(hass, POWERFUL) == STATE_OFF
+
+
+async def test_select_sends_option_value(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon())
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"humid": "45%"}))
+
+    await call(hass, "select", "select_option", HUMIDIFY, option="45%")
+    assert sent(aioclient_mock) == [{"extra.humid": "45%"}]
+    assert state(hass, HUMIDIFY) == "45%"
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"humid": "beauty"}))
+    await call(hass, "select", "select_option", HUMIDIFY, option="Beauty skin")
+    assert sent(aioclient_mock)[-1] == {"extra.humid": "beauty"}
+
+
+async def test_not_available_extras_are_unavailable(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon(availability={"hotwind": "unavailable"}))
+
+    assert state(hass, DEHUMIDIFY) == STATE_UNAVAILABLE
+    assert state(hass, MOLD_PROOF) == STATE_UNAVAILABLE
+    assert state(hass, HOT_AIRFLOW) == STATE_UNAVAILABLE
+    assert state(hass, POWERFUL) == STATE_OFF
+
+
+async def test_extras_unavailable_while_off(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon(button="power-off"))
+
+    for entity_id in (POWERFUL, HUMIDIFY, NIGHT, NIGHT_TIME):
+        assert state(hass, entity_id) == STATE_UNAVAILABLE
+
+
+async def test_availability_follows_write_response(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon())
+    aioclient_mock.post(
+        AIRCON_URL,
+        json=aircon(
+            extra={"powerful": "on"},
+            availability={"new_sleep": "unavailable", "humid": "unavailable"},
+        ),
+    )
+
+    await call(hass, "switch", "turn_on", POWERFUL)
+
+    assert state(hass, NIGHT) == STATE_UNAVAILABLE
+    assert state(hass, HUMIDIFY) == STATE_UNAVAILABLE
+    assert state(hass, POWERFUL) == STATE_ON
+
+
+async def test_other_write_clears_extra_without_resending(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon(extra={"powerful": "on"}))
+    aioclient_mock.post(AIRCON_URL, json=aircon(temp="23"))
+
+    await hass.services.async_call(
+        "climate",
+        "set_temperature",
+        {"entity_id": "climate.ac_appliance_1", "temperature": 23},
+        blocking=True,
+    )
+
+    assert sent(aioclient_mock) == [{"temperature": "23"}]
+    assert state(hass, POWERFUL) == STATE_OFF
+
+
+async def test_time_extra_switch_sends_time(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon())
+
+    await call(hass, "time", "set_value", NIGHT_TIME, time="06:30:00")
+    assert sent(aioclient_mock) == []
+    assert state(hass, NIGHT_TIME) == "06:30:00"
+
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"new_sleep": "06:30"}))
+    await call(hass, "switch", "turn_on", NIGHT)
+    assert sent(aioclient_mock) == [{"extra.new_sleep": "06:30"}]
+    assert state(hass, NIGHT) == STATE_ON
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"new_sleep": "07:15"}))
+    await call(hass, "time", "set_value", NIGHT_TIME, time="07:15:00")
+    assert sent(aioclient_mock)[-1] == {"extra.new_sleep": "07:15"}
+    assert state(hass, NIGHT_TIME) == "07:15:00"
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"new_sleep": "off"}))
+    await call(hass, "switch", "turn_off", NIGHT)
+    assert sent(aioclient_mock)[-1] == {"extra.new_sleep": "off"}
+    assert state(hass, NIGHT) == STATE_OFF
+    assert state(hass, NIGHT_TIME) == "07:15:00"
+
+
+async def test_chosen_time_is_restored_after_restart(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    mock_restore_cache(hass, [State(NIGHT_TIME, "05:45:00")])
+
+    await setup(hass, aioclient_mock, aircon())
+
+    assert state(hass, NIGHT_TIME) == "05:45:00"
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"new_sleep": "05:45"}))
+    await call(hass, "switch", "turn_on", NIGHT)
+    assert sent(aioclient_mock) == [{"extra.new_sleep": "05:45"}]
+
+
+async def test_unknown_extra_type_creates_no_entity(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    raw = aircon()
+    raw["aircon"]["range"]["extras"][1]["type"] = "slider"
+
+    await setup(hass, aioclient_mock, raw)
+
+    assert hass.states.get(HOT_AIRFLOW) is None
+    assert state(hass, POWERFUL) == STATE_OFF
+
+
+async def test_unknown_id_uses_api_text(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    raw = aircon()
+    raw["aircon"]["range"]["extras"].append(
+        {
+            "id": "ion",
+            "text": "Ion Shower",
+            "description": "x",
+            "type": "choice",
+            "availability": "available",
+            "options": [{"value": "off", "text": "Off"}, {"value": "on", "text": "On"}],
+        }
+    )
+
+    await setup(hass, aioclient_mock, raw)
+
+    assert state(hass, "switch.ac_appliance_1_ion_shower") == STATE_OFF
+
+
+async def test_switch_toggle_twice_during_poll_sends_on_then_off(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await setup(hass, aioclient_mock, aircon())
+    release = asyncio.Event()
+    started = asyncio.Event()
+
+    async def slow_devices(method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        started.set()
+        await release.wait()
+        return AiohttpClientMockResponse(method, url, json=load_fixture("devices"))
+
+    async def answer(method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        return AiohttpClientMockResponse(
+            method, url, json=aircon(extra={"powerful": data["extra.powerful"]})
+        )
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DEVICES_URL, side_effect=slow_devices)
+    aioclient_mock.get(f"{BASE}/1/appliances", json=[aircon()])
+    aioclient_mock.post(AIRCON_URL, side_effect=answer)
+
+    poll = hass.async_create_task(entry.runtime_data.async_refresh())
+    await started.wait()
+    first = hass.async_create_task(call(hass, "switch", "toggle", POWERFUL))
+    second = hass.async_create_task(call(hass, "switch", "toggle", POWERFUL))
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(poll, first, second)
+
+    assert sent(aioclient_mock) == [{"extra.powerful": "on"}, {"extra.powerful": "off"}]

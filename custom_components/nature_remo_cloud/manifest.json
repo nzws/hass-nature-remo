@@ -1,0 +1,12 @@
+{
+  "domain": "nature_remo_cloud",
+  "name": "Nature Remo Cloud",
+  "codeowners": ["@nzws"],
+  "config_flow": true,
+  "documentation": "https://github.com/nzws/hass-nature-remo",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/nzws/hass-nature-remo/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
