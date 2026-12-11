@@ -1,0 +1,20 @@
+Nature Remo Cloud for Home Assistant
+Copyright (c) 2026 nzws
+
+The source code of this project is licensed under the MIT License. See LICENSE.
+
+Brand assets
+------------
+
+The images in custom_components/nature_remo_cloud/brand/ are NOT covered by the
+MIT License.
+
+"Nature" and "Nature Remo", and the logo shown in those images, are trademarks
+of Nature Inc. The images are copies of the Nature Remo icons published in the
+Home Assistant brands repository (https://github.com/home-assistant/brands,
+core_integrations/nature_remo). They are included only to identify the product
+this integration works with. All rights in them remain with their owner. Do not
+reuse them under the terms of this project's license.
+
+This project is not affiliated with, endorsed by, or sponsored by Nature Inc.
+or the Home Assistant project.

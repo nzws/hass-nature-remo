@@ -3,6 +3,11 @@
 A Home Assistant custom integration that controls appliances registered in
 [Nature Remo](https://nature.global/) through the Nature cloud API.
 
+> [!WARNING]
+> This is an unofficial integration. It is not affiliated with, endorsed by, or
+> supported by Nature Inc. or the Home Assistant project. It sends commands to
+> real appliances in your home. **Use at your own risk.**
+
 It is built for air conditioners that other integrations handle poorly:
 
 - Every mode works, including auto, dry and fan-only, whose temperature lists
@@ -148,4 +153,10 @@ run it only when that is acceptable. Both read `NATURE_REMO_TOKEN` from `.env`.
 
 ## License
 
-[MIT](LICENSE)
+The source code is licensed under the [MIT License](LICENSE). It is provided
+"as is", without warranty of any kind. Use at your own risk.
+
+The images in `custom_components/nature_remo_cloud/brand/` are not covered by
+the MIT License. "Nature" and "Nature Remo" and their logo are trademarks of
+Nature Inc., included only to identify the product this integration works
+with. See [NOTICE](NOTICE).

@@ -35,5 +35,3 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # No brand assets: the Nature logo is not ours to publish.
-          ignore: brands
