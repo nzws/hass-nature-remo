@@ -1,0 +1,10 @@
+services:
+  homeassistant:
+    image: homeassistant/home-assistant:2026.12
+    ports:
+      - "8123:8123"
+    volumes:
+      - ./.hass:/config
+      - ./custom_components:/config/custom_components:ro
+    environment:
+      TZ: Asia/Tokyo

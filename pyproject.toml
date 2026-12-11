@@ -1,0 +1,44 @@
+[project]
+name = "hass-nature-remo-cloud"
+version = "0.1.0"
+description = "Home Assistant custom integration for Nature Remo"
+requires-python = ">=3.14.2"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest-homeassistant-custom-component>=0.13.375",
+    "ruff",
+    "mypy",
+    "datamodel-code-generator",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+extend-exclude = ["custom_components/nature_remo_cloud/api/generated.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC", "PT"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["custom_components", "scripts", "tests"]
+
+[[tool.mypy.overrides]]
+module = "pytest_homeassistant_custom_component.*"
+follow_untyped_imports = true
+
+# The Home Assistant test helpers are not annotated.
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_calls = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = "--cov=custom_components --cov-branch --cov-report=term-missing:skip-covered"

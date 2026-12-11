@@ -1,0 +1,23 @@
+[tools]
+python = "3.14"
+uv = "latest"
+
+[tasks.lint]
+description = "Lint and check formatting"
+run = ["uv run ruff check .", "uv run ruff format --check ."]
+
+[tasks.typecheck]
+description = "Type-check with mypy strict"
+run = "uv run mypy"
+
+[tasks.test]
+description = "Run the test suite"
+run = "uv run pytest"
+
+[tasks.generate]
+description = "Regenerate wire types from the pinned OpenAPI spec"
+run = "uv run python scripts/generate_models.py"
+
+[tasks.hass]
+description = "Run Home Assistant in Docker with this integration mounted"
+run = "docker compose up"
