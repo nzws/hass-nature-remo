@@ -55,6 +55,28 @@ class Snapshot:
     appliances: Mapping[str, Appliance]
 
 
+def carry_active_extras(appliance: AirConAppliance, change: AirConChange) -> AirConChange:
+    """Name the functions that are on in a change that would otherwise clear them.
+
+    The API turns off every vendor-specific function a write does not name.
+    Without this, adjusting the temperature would silently end humidifying.
+    A change to another mode or to power-off is left alone: the function may
+    not exist there, and stopping the unit is meant to stop it.
+    """
+    settings = appliance.settings
+    if not settings.power_on or change.power_on is False:
+        return change
+    if change.mode is not None and change.mode != settings.mode:
+        return change
+    available = {extra.id for extra in appliance.extras if extra.available}
+    active = {
+        extra_id: value
+        for extra_id, value in settings.extras.items()
+        if value != "off" and extra_id in available
+    }
+    return replace(change, extras={**active, **change.extras})
+
+
 type NatureRemoConfigEntry = ConfigEntry[NatureRemoCoordinator]
 
 
@@ -125,9 +147,11 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
     ) -> None:
         """Send air conditioner settings built from the current state."""
         async with self._lock:
-            change = build(self._appliance(appliance_id, AirConAppliance))
+            appliance = self._appliance(appliance_id, AirConAppliance)
+            change = build(appliance)
             if not change.form():
                 return
+            change = carry_active_extras(appliance, change)
             updated = await self._send(lambda: self.client.update_aircon(appliance_id, change))
             self._publish(updated)
 

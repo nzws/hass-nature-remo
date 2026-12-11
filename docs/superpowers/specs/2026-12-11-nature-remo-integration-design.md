@@ -421,9 +421,15 @@ conditioner device, named with the API's `text` and described by its
   above.
 - Extra state comes from `settings.extra`. An id absent from it is off, or
   at its default option.
-- A write that does not name an extra clears it, and so does a mode change.
-  The entities show what the response reports. The integration never
-  re-sends an extra on its own.
+- The API clears every extra a write does not name. The owner leaves
+  humidify on for long periods, so the coordinator adds the extras that are
+  currently on and available to every write that keeps the unit running in
+  the same mode. Adjusting the temperature, fan or swing, or changing
+  another extra, therefore leaves them on. An explicit value in the command
+  wins, so turning an extra off still works.
+- A change to another mode or to power-off carries nothing: the extra may
+  not exist in the other mode, and stopping the unit is meant to stop it.
+  After that the entities show what the API reports.
 - Well-known ids (`powerful`, `humid`, `dehumid`, `hotwind`, `autoclean`,
   `new_sleep`) get translated names and icons. Unknown ids fall back to the
   API's `text`.
@@ -541,9 +547,9 @@ Observed with `scripts/probe_writes.py` against a Daikin air conditioner.
    backed by API state, not optimistic.
 4. **Any write that does not name an extra clears it.** With `powerful` on,
    a write of only `temperature` returned settings without `powerful`. A
-   mode change does the same. The integration follows the API: entities show
-   what the response reports, and nothing is re-sent on the integration's
-   own initiative. The README states this.
+   mode change does the same. A write that names the active extra together
+   with other fields keeps it: `temperature` plus `extra.humid=continuous`
+   returned settings with `humid` still `continuous`.
 5. **A write with `button=power-off` stores the other fields and keeps the
    unit off.** While the unit is off, temperature, fan and swing changes are
    sent together with `button=power-off`.
@@ -554,6 +560,10 @@ Further observations:
   conflict with one that is currently active (with `powerful` on,
   `new_sleep` and `humid` become `unavailable`). Anything other than
   `available` makes the entity unavailable.
+- The list of extras is the same in every mode. Only `availability`
+  changes. On the probed unit: warm offers `new_sleep`, `hotwind`, `humid`
+  and `powerful`; cool offers `new_sleep`, `dehumid`, `powerful` and
+  `autoclean`; auto and dry offer `autoclean`; blow offers none.
 - The API remembers temperature, volume and directions per mode. Changing
   only the mode restores that mode's last values.
 - Turning an extra on can change other fields as a side effect (turning

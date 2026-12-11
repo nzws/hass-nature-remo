@@ -86,10 +86,13 @@ Each function the API lists becomes an entity on the air conditioner device:
 A function is unavailable while the unit is off, while the current mode does
 not offer it, and while it conflicts with another active function.
 
-The Nature API clears an active function whenever another setting is sent.
-Changing the temperature while powerful is on turns powerful off, for example.
-The integration shows what the API reports and does not send the function
-again by itself.
+An active function stays on while you adjust the temperature, fan or swing,
+or change another function. The Nature API would otherwise turn it off with
+every other setting it receives, so the integration sends the active functions
+along with each change.
+
+Changing to another mode or turning the unit off ends the active functions.
+They are not turned back on automatically afterwards.
 
 ## Request limit
 
