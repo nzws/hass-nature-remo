@@ -105,8 +105,10 @@ The Nature API allows 30 requests per 5 minutes for the whole account, shared
 with the official app and any other client. The integration polls every 60
 seconds, which uses 10 of them, and adapts when the remaining count runs low:
 
-- The last 3 requests of a window are never used, so other clients are not
-  locked out by this integration.
+- Once the remaining count is known, the last 3 requests of a window are
+  left for other clients, so this integration alone does not lock them out.
+  The count is unknown until the first response after a start, so the first
+  request is sent without this check.
 - Polling pauses while fewer than 5 further requests would remain for
   commands. Entities stay available and keep their last values.
 - A command that cannot be sent fails with a message that says when the limit

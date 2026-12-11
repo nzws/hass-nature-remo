@@ -3,9 +3,10 @@
 Parsing happens once, here. The rest of the integration trusts these types.
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import UTC, datetime, time
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -243,7 +244,7 @@ def _elements(raw: object, what: str) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         raise ValueError(f"expected a list of {what}")
     for element in raw:
-        if not isinstance(element, dict) or not isinstance(element.get("id"), str):
+        if not isinstance(element, dict) or not _is_id(element.get("id")):
             raise ValueError(f"an element in the list of {what} has no id")
     return raw
 
@@ -265,13 +266,17 @@ def parse_appliances(raw: object) -> tuple[Appliance, ...]:
 
 def parse_appliance(raw: object) -> Appliance:
     """Parse one appliance object."""
-    if not isinstance(raw, dict) or not isinstance(raw.get("id"), str):
+    if not isinstance(raw, dict) or not _is_id(raw.get("id")):
         raise ValueError("expected an appliance object with an id")
     appliance_id: str = raw["id"]
     try:
         return _appliance(cast(wire.ApplianceResponse, raw))
     except KeyError, TypeError, ValueError, AttributeError:
         return MalformedAppliance(id=appliance_id)
+
+
+def _is_id(value: object) -> bool:
+    return isinstance(value, str) and value != ""
 
 
 def _text(value: object) -> str:
@@ -288,9 +293,11 @@ def _timestamp(value: object) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:
-        return datetime.fromisoformat(value)
+        parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
+    # Home Assistant rejects a timestamp without a zone. The API speaks UTC.
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _reading(events: Mapping[str, Any], key: str) -> SensorReading | None:
@@ -300,6 +307,8 @@ def _reading(events: Mapping[str, Any], key: str) -> SensorReading | None:
     value = event.get("val")
     created_at = _timestamp(event.get("created_at"))
     if isinstance(value, bool) or not isinstance(value, int | float) or created_at is None:
+        return None
+    if not math.isfinite(value):
         return None
     return SensorReading(value=float(value), created_at=created_at)
 
@@ -343,9 +352,11 @@ def _temperature_range(raw: object) -> TemperatureRange:
     values: list[TemperatureValue] = []
     for item in _strings(raw):
         try:
-            values.append(TemperatureValue(value=float(item), raw=item))
+            number = float(item)
         except ValueError:
             continue
+        if math.isfinite(number):
+            values.append(TemperatureValue(value=number, raw=item))
     if not values:
         return NoTemperature()
     ordered = tuple(sorted(values, key=lambda candidate: candidate.value))

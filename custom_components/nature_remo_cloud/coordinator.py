@@ -31,7 +31,6 @@ from .api.models import (
     Appliance,
     ChoiceExtra,
     LightAppliance,
-    MalformedAppliance,
     RemoDevice,
     TimeExtra,
     TvAppliance,
@@ -169,16 +168,33 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
         """Return the time last chosen or reported for a time function."""
         return parse_extra_time(self._memory["times"].get(appliance_id, {}).get(extra_id))
 
-    async def async_set_extra_time(
-        self, appliance_id: str, extra_id: str, value: time | None
+    async def async_change_extra_time(
+        self,
+        appliance_id: str,
+        extra_id: str,
+        value: time,
+        build: Callable[[AirConAppliance], AirConChange],
     ) -> None:
-        """Remember the time to use when a time function is switched on."""
-        times = self._memory["times"].setdefault(appliance_id, {})
-        if value is None:
-            times.pop(extra_id, None)
-        else:
+        """Remember a new time for a time function and send what build asks for.
+
+        Reading the previous time, storing the new one, sending, and undoing on
+        failure all happen under the lock, so a poll that learns a newer time
+        while this command waits is not overwritten by the undo. The undo also
+        runs when the command is cancelled.
+        """
+        async with self._lock:
+            times = self._memory["times"].setdefault(appliance_id, {})
+            previous = times.get(extra_id)
             times[extra_id] = value.strftime(TIME_FORMAT)
-        await self._store.async_save(self._memory)
+            try:
+                await self._update_aircon(appliance_id, build)
+            except BaseException:
+                if previous is None:
+                    times.pop(extra_id, None)
+                else:
+                    times[extra_id] = previous
+                raise
+            await self._store.async_save(self._memory)
 
     async def _remember(self, appliances: Iterable[Appliance]) -> None:
         """Record what every running air conditioner reports, for later restoring.
@@ -249,26 +265,29 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
     ) -> None:
         """Send air conditioner settings built from the current state."""
         async with self._lock:
-            appliance = self._appliance(appliance_id, AirConAppliance)
-            requested = build(appliance)
-            if not requested.form():
-                return
-            added, restoring = extras_to_add(
-                appliance, requested, self._memory["choices"].get(appliance_id, {})
-            )
-            change = replace(requested, extras={**added, **requested.extras})
-            try:
-                updated = await self._send(lambda: self.client.update_aircon(appliance_id, change))
-            except HomeAssistantError as err:
-                # A restored function is a convenience. If the API refuses it,
-                # the request the user actually made must still go through.
-                if not (restoring and added and err.translation_key == "request_rejected"):
-                    raise
-                updated = await self._send(
-                    lambda: self.client.update_aircon(appliance_id, requested)
-                )
-            self._publish(updated)
-            await self._remember([updated])
+            await self._update_aircon(appliance_id, build)
+
+    async def _update_aircon(
+        self, appliance_id: str, build: Callable[[AirConAppliance], AirConChange]
+    ) -> None:
+        appliance = self._appliance(appliance_id, AirConAppliance)
+        requested = build(appliance)
+        if not requested.form():
+            return
+        added, restoring = extras_to_add(
+            appliance, requested, self._memory["choices"].get(appliance_id, {})
+        )
+        change = replace(requested, extras={**added, **requested.extras})
+        try:
+            updated = await self._send(lambda: self.client.update_aircon(appliance_id, change))
+        except HomeAssistantError as err:
+            # A restored function is a convenience. If the API refuses it,
+            # the request the user actually made must still go through.
+            if not (restoring and added and err.translation_key == "request_rejected"):
+                raise
+            updated = await self._send(lambda: self.client.update_aircon(appliance_id, requested))
+        self._publish(updated)
+        await self._remember([updated])
 
     async def async_send_light(
         self, appliance_id: str, resolve: Callable[[LightAppliance], str]
@@ -339,11 +358,10 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
         async_set_updated_data is avoided on purpose: it restarts the polling
         timer, and a steady stream of commands would starve the sensors.
         """
-        if not isinstance(appliance, MalformedAppliance) or appliance.id in self.data.appliances:
-            self.data = replace(
-                self.data,
-                appliances=MappingProxyType({**self.data.appliances, appliance.id: appliance}),
-            )
+        self.data = replace(
+            self.data,
+            appliances=MappingProxyType({**self.data.appliances, appliance.id: appliance}),
+        )
         self.connection_state = ConnectionState.OK
         self.async_update_listeners()
 

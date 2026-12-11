@@ -20,6 +20,7 @@ from .errors import (
     RequestRejectedError,
 )
 from .models import (
+    AirConAppliance,
     Appliance,
     RemoDevice,
     User,
@@ -84,12 +85,19 @@ class NatureRemoClient:
         """Return the appliances of the account."""
         return _parsed(parse_appliances, await self._request("GET", "/1/appliances"))
 
-    async def update_aircon(self, appliance_id: str, change: AirConChange) -> Appliance:
-        """Send air conditioner settings and return the updated appliance."""
+    async def update_aircon(self, appliance_id: str, change: AirConChange) -> AirConAppliance:
+        """Send air conditioner settings and return the updated air conditioner.
+
+        Unlike in a list, an answer that does not parse as this air conditioner
+        is an error: publishing it would replace good state with a broken one.
+        """
         body = await self._request(
             "POST", f"/2/appliances/{_segment(appliance_id)}/aircon_settings", change.form()
         )
-        return _parsed(parse_appliance, body)
+        updated = _parsed(parse_appliance, body)
+        if not isinstance(updated, AirConAppliance) or updated.id != appliance_id:
+            raise ApiError("the response is not the updated air conditioner")
+        return updated
 
     async def send_signal(self, signal_id: str) -> None:
         """Send a learned infrared signal."""
@@ -151,7 +159,13 @@ def _parsed[T](parser: Callable[[object], T], body: object) -> T:
 
 
 def _segment(identifier: str) -> str:
-    """Encode an id from the API so it stays a single path segment."""
+    """Encode an id from the API so it stays a single path segment.
+
+    Dot segments are refused: percent-encoding leaves them as they are, and a
+    server may resolve them to a different path.
+    """
+    if identifier in ("", ".", ".."):
+        raise ApiError("refusing to build a request path from an invalid id")
     return quote(identifier, safe="")
 
 
@@ -164,4 +178,9 @@ def _integer(value: str | None) -> int | None:
 
 def _reset_at(value: str | None) -> datetime | None:
     seconds = _integer(value)
-    return datetime.fromtimestamp(seconds, UTC) if seconds is not None else None
+    if seconds is None:
+        return None
+    try:
+        return datetime.fromtimestamp(seconds, UTC)
+    except OverflowError, OSError, ValueError:
+        return None

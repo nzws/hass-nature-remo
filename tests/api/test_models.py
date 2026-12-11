@@ -196,7 +196,7 @@ def test_malformed_appliance_keeps_id() -> None:
     assert isinstance(second, OtherAppliance)
 
 
-@pytest.mark.parametrize("junk", ["junk", None, {"nickname": "no id"}, {"id": 5}])
+@pytest.mark.parametrize("junk", ["junk", None, {"nickname": "no id"}, {"id": 5}, {"id": ""}])
 def test_element_without_id_fails_the_whole_list(junk: object) -> None:
     """Dropping it would make a listed appliance look deleted."""
     with pytest.raises(ValueError, match="id"):
@@ -322,3 +322,31 @@ def test_non_list_raises(raw: object) -> None:
 def test_user_without_id_raises(raw: object) -> None:
     with pytest.raises(ValueError, match="user"):
         parse_user(raw)
+
+
+def test_naive_timestamp_is_read_as_utc() -> None:
+    raws = copy.deepcopy(load_fixture("devices"))
+    raws[0]["newest_events"]["mo"] = {"val": 1, "created_at": "2026-12-11T09:30:00"}
+
+    motion = parse_devices(raws)[0].motion
+
+    assert motion is not None
+    assert motion.created_at.isoformat() == "2026-12-11T09:30:00+00:00"
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_reading_is_dropped(value: float) -> None:
+    raws = copy.deepcopy(load_fixture("devices"))
+    raws[0]["newest_events"]["te"]["val"] = value
+
+    assert parse_devices(raws)[0].temperature is None
+
+
+def test_non_finite_temperature_options_are_ignored() -> None:
+    raw = raw_aircon()
+    raw["aircon"]["range"]["modes"]["cool"]["temp"] = ["nan", "inf", "-inf", "18", "19"]
+
+    cool = aircon(raw).modes["cool"].temperature
+
+    assert isinstance(cool, AbsoluteTemperatures)
+    assert [v.raw for v in cool.values] == ["18", "19"]

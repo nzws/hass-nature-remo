@@ -4,13 +4,16 @@ from datetime import time
 
 from homeassistant.components.time import TimeEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .api.client import AirConChange
 from .api.models import AirConAppliance, TimeExtra
+from .const import DOMAIN
 from .coordinator import NatureRemoConfigEntry, NatureRemoCoordinator, Snapshot, parse_extra_time
 from .entity import async_add_for_new
-from .extras import OFF, ExtraEntity, stored_time
+from .extras import OFF, ExtraEntity, find_extra, stored_time, usable
 
 PARALLEL_UPDATES = 0
 
@@ -60,20 +63,18 @@ class TimeExtraTime(ExtraEntity[TimeExtra], TimeEntity):
 
     async def async_set_value(self, value: time) -> None:
         """Remember the time, and send it if the function is on."""
-        previous = self.coordinator.extra_time(self._appliance_id, self._extra_id)
 
-        def resolve(appliance: AirConAppliance, extra: TimeExtra) -> str | None:
+        def build(appliance: AirConAppliance) -> AirConChange:
+            extra = find_extra(appliance, self._extra_id, TimeExtra)
+            if extra is None or not usable(appliance, extra):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="extra_not_available"
+                )
             if appliance.settings.extras.get(extra.id) in (None, OFF):
-                return None
-            return value.strftime("%H:%M")
+                return AirConChange()
+            return AirConChange(extras={extra.id: value.strftime("%H:%M")})
 
-        await self.coordinator.async_set_extra_time(self._appliance_id, self._extra_id, value)
-        try:
-            await self._send(resolve)
-        except Exception:
-            # The unit did not take the new time, so it must not be used later either.
-            await self.coordinator.async_set_extra_time(
-                self._appliance_id, self._extra_id, previous
-            )
-            raise
+        await self.coordinator.async_change_extra_time(
+            self._appliance_id, self._extra_id, value, build
+        )
         self.async_write_ha_state()

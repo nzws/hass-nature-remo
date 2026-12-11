@@ -536,3 +536,15 @@ async def test_429_without_headers_stops_polling_for_a_window(
     await ready.async_refresh()
 
     assert aioclient_mock.mock_calls == []
+
+
+async def test_malformed_write_response_keeps_the_snapshot(
+    ready: NatureRemoCoordinator, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.post(AIRCON, json={"id": "appliance-ac-1"})
+
+    with pytest.raises(HomeAssistantError) as excinfo:
+        await ready.async_update_aircon("appliance-ac-1", set_temperature("23"))
+
+    assert excinfo.value.translation_key == "cannot_connect"
+    assert aircon_settings(ready).temperature == "22"

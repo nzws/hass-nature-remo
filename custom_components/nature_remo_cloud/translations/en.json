@@ -96,7 +96,7 @@
       "message": "The temperature cannot be set in this mode. Change to a mode with a target temperature, or pass the mode together with the temperature."
     },
     "offset_not_settable": {
-      "message": "The offset can only be set while the air conditioner is running in auto mode."
+      "message": "The offset can only be set while the air conditioner is running in a mode that takes a temperature offset, such as auto."
     },
     "mode_not_supported": {
       "message": "This air conditioner does not support the mode {mode}."

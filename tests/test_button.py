@@ -145,3 +145,19 @@ async def test_unknown_appliance_type_gets_signal_buttons(
     await setup_integration(hass, aioclient_mock, appliances=[raw])
 
     assert hass.states.get("button.ir_appliance_1_signal_1") is not None
+
+
+async def test_renamed_signal_updates_the_button_name(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await setup_integration(hass, aioclient_mock)
+    appliances = copy.deepcopy(all_appliances())
+    appliances[1]["signals"][0]["name"] = "Ceiling"
+
+    mock_api(aioclient_mock, appliances=appliances)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    state = hass.states.get("button.ir_appliance_1_signal_1")
+    assert state is not None
+    assert state.attributes["friendly_name"] == "IR appliance 1 Ceiling"

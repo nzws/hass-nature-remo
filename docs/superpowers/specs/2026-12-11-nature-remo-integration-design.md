@@ -224,9 +224,10 @@ client owns a single budget object:
 - Once the current time passes `reset_at`, the stored `remaining` is treated
   as unknown and requests are allowed again. This is how the integration
   recovers after reaching zero.
-- The integration never spends the last 3 requests of a window. They are
-  left for the account's other clients, such as the official app, so that
-  this integration alone cannot lock them out.
+- Once the remaining count is known, the integration does not spend the
+  last 3 requests of a window. They are left for the account's other
+  clients, such as the official app. The count is unknown until the first
+  response after a start, so one request is sent without this check.
 - A command reserves 1 and is refused unless at least 3 would still remain
   afterwards.
 - A poll starts only if both of its requests fit while at least 8 would
@@ -403,7 +404,8 @@ min, max and step from the list (for example -8 to 8 in steps of 0.5). It is
 available only while that mode is active and the unit is on. It uses a
 temperature-difference unit so that it is never converted as an absolute
 temperature. The values are snapped and sent back as the original strings.
-- Turning on restores the last mode. Turning on never re-sends anything else.
+- Turning on restores the last mode. It does not send temperature, fan or
+  swing again. It does restore remembered multi-option extras (see below).
 - While the unit is off, only a request that names a mode powers it on
   (author's call): `turn_on`, `set_hvac_mode`, and `set_temperature` with an
   `hvac_mode` argument. Temperature (without a mode), fan and swing changes

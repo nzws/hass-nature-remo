@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.util.unit_conversion import TemperatureConverter
+from homeassistant.util.unit_conversion import TemperatureConverter, TemperatureDeltaConverter
 
 from .api.client import AirConChange
 from .api.models import (
@@ -225,7 +225,7 @@ class NatureRemoClimate(ApplianceEntity[AirConAppliance], ClimateEntity):
         if not steps:
             return None
         # Home Assistant converts the range to the display unit but not the step.
-        step = TemperatureConverter.convert_interval(
+        step = TemperatureDeltaConverter.convert(
             min(steps), self.native_temperature_unit, self.hass.config.units.temperature_unit
         )
         return round(step, 2)

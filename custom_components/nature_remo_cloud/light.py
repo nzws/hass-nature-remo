@@ -60,6 +60,12 @@ class NatureRemoLight(ApplianceEntity[LightAppliance], LightEntity):
         super().__init__(coordinator, appliance_id, "light", LightAppliance)
 
     @property
+    def available(self) -> bool:
+        """Return whether the light still has both power buttons."""
+        light = self.appliance
+        return super().available and light is not None and has_power_buttons(light)
+
+    @property
     def is_on(self) -> bool | None:
         """Return the recorded power state."""
         light = self.appliance

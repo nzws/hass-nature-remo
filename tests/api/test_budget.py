@@ -86,6 +86,17 @@ def test_record_none_keeps_previous(budget: RateLimitBudget) -> None:
     assert (budget.remaining, budget.reset_at) == (7, RESET)
 
 
+def test_remaining_without_reset_is_still_adopted(budget: RateLimitBudget, clock: Clock) -> None:
+    budget.record(7, RESET)
+    budget.record(4, None)
+    assert (budget.remaining, budget.reset_at) == (4, RESET)
+
+    fresh = RateLimitBudget(clock)
+    fresh.record(4, None)
+    assert fresh.remaining == 4
+    assert fresh.reset_at == clock.now + timedelta(minutes=5)
+
+
 def test_upcoming_requests_are_checked_but_not_spent(budget: RateLimitBudget) -> None:
     budget.record(10, RESET)
 

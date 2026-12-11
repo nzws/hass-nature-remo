@@ -98,7 +98,7 @@ async def test_missing_or_bad_limit_headers_are_ignored(
 async def test_update_aircon_form_fields(
     client: NatureRemoClient, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.post(AIRCON_URL, json=load_fixture("appliances")[0])
+    aioclient_mock.post(AIRCON_URL, json={**load_fixture("appliances")[0], "id": "a1"})
 
     result = await client.update_aircon(
         "a1",
@@ -119,7 +119,7 @@ async def test_update_aircon_form_fields(
 async def test_update_aircon_power_off_sends_button(
     client: NatureRemoClient, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.post(AIRCON_URL, json=load_fixture("appliances")[0])
+    aioclient_mock.post(AIRCON_URL, json={**load_fixture("appliances")[0], "id": "a1"})
 
     await client.update_aircon("a1", AirConChange(power_on=False))
 
@@ -129,7 +129,7 @@ async def test_update_aircon_power_off_sends_button(
 async def test_empty_string_values_are_sent(
     client: NatureRemoClient, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.post(AIRCON_URL, json=load_fixture("appliances")[0])
+    aioclient_mock.post(AIRCON_URL, json={**load_fixture("appliances")[0], "id": "a1"})
 
     await client.update_aircon("a1", AirConChange(volume="", direction="swing", direction_h=""))
 
@@ -286,7 +286,8 @@ async def test_ids_cannot_change_the_request_path(
 ) -> None:
     aioclient_mock.post(f"{BASE}/1/signals/{path}/send", json={})
     aioclient_mock.post(
-        f"{BASE}/2/appliances/{path}/aircon_settings", json=load_fixture("appliances")[0]
+        f"{BASE}/2/appliances/{path}/aircon_settings",
+        json={**load_fixture("appliances")[0], "id": identifier},
     )
     aioclient_mock.post(f"{BASE}/1/appliances/{path}/light", json={})
     aioclient_mock.post(f"{BASE}/1/appliances/{path}/tv", json={})
@@ -343,3 +344,47 @@ async def test_429_without_headers_blocks_the_budget(
     assert client.budget.remaining == 0
     assert client.budget.reset_at is not None
     assert excinfo.value.reset_at == client.budget.reset_at
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"id": "a1"},
+        {**load_fixture("appliances")[1], "id": "a1"},
+        {**load_fixture("appliances")[0], "id": "another"},
+    ],
+)
+async def test_write_response_must_be_the_requested_aircon(
+    client: NatureRemoClient, aioclient_mock: AiohttpClientMocker, body: dict[str, Any]
+) -> None:
+    aioclient_mock.post(AIRCON_URL, json=body)
+
+    with pytest.raises(ApiError):
+        await client.update_aircon("a1", AirConChange(mode="cool"))
+
+
+@pytest.mark.parametrize("reset", ["99999999999999999999", "-99999999999999999999", "1e400"])
+async def test_out_of_range_reset_header_does_not_break_the_response(
+    client: NatureRemoClient, aioclient_mock: AiohttpClientMocker, reset: str
+) -> None:
+    aioclient_mock.get(
+        f"{BASE}/1/devices",
+        status=401,
+        headers={"X-Rate-Limit-Remaining": "5", "X-Rate-Limit-Reset": reset},
+    )
+
+    with pytest.raises(AuthError):
+        await client.get_devices()
+
+
+@pytest.mark.parametrize("identifier", [".", "..", ""])
+async def test_dot_ids_are_refused_without_a_request(
+    client: NatureRemoClient, aioclient_mock: AiohttpClientMocker, identifier: str
+) -> None:
+    """Dots survive percent-encoding and a server may normalize them away."""
+    with pytest.raises(ApiError):
+        await client.send_signal(identifier)
+    with pytest.raises(ApiError):
+        await client.update_aircon(identifier, AirConChange(mode="cool"))
+
+    assert aioclient_mock.mock_calls == []

@@ -47,12 +47,19 @@ class Probe:
         self._appliance_id = ""
 
     async def read(self) -> dict[str, Any]:
-        """Fetch the first air conditioner."""
+        """Fetch the air conditioner under test: the first one, then always the same one."""
         async with self._session.get(
             f"{BASE_URL}/1/appliances", headers=self._headers, allow_redirects=False
         ) as response:
             appliances = await response.json()
-        aircon: dict[str, Any] = next(a for a in appliances if a["type"] == "AC")
+        # The first read picks the target. Later reads must find the same one:
+        # switching to another unit would apply one unit's settings to the other.
+        aircon: dict[str, Any] | None = next(
+            (a for a in appliances if a["type"] == "AC" and self._appliance_id in ("", a["id"])),
+            None,
+        )
+        if aircon is None:
+            raise SystemExit("The air conditioner under test is no longer listed.")
         self._appliance_id = aircon["id"]
         return aircon
 

@@ -3,7 +3,7 @@
 import copy
 from typing import Any
 
-from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
@@ -80,3 +80,18 @@ async def test_state_reconciled_by_poll(
     await hass.async_block_till_done()
 
     assert state(hass) == STATE_ON
+
+
+async def test_light_that_loses_its_power_buttons_becomes_unavailable(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await setup_integration(hass, aioclient_mock)
+    appliances = copy.deepcopy(all_appliances())
+    light = next(a for a in appliances if a["id"] == "appliance-light-1")
+    light["light"]["buttons"] = [{"name": "onoff", "image": "ico_io", "label": "onoff"}]
+
+    mock_api(aioclient_mock, appliances=appliances)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert state(hass) == STATE_UNAVAILABLE

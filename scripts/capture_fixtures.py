@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
 BASE_URL = "https://api.nature.global"
 
+TIMESTAMP_KEYS = frozenset({"created_at", "updated_at"})
+FIXED_TIMESTAMP = "2026-01-01T00:00:00Z"
 DROPPED_KEYS = frozenset({"users", "commissionee_fabrics", "heatstroke_alert"})
 
 # Only these appliance fields are kept. Other types carry identifiers of their
@@ -96,6 +98,22 @@ class Anonymizer:
         return out
 
 
+def without_timestamps(value: Any) -> Any:
+    """Replace every timestamp with a fixed one.
+
+    When a device was registered, when settings last changed and when a sensor
+    last fired describe the household, not the API.
+    """
+    if isinstance(value, dict):
+        return {
+            key: FIXED_TIMESTAMP if key in TIMESTAMP_KEYS else without_timestamps(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [without_timestamps(item) for item in value]
+    return value
+
+
 def read_token() -> str:
     """Read the access token from .env without echoing it."""
     for line in (ROOT / ".env").read_text().splitlines():
@@ -124,16 +142,18 @@ def main() -> None:
     token = read_token()
     anonymizer = Anonymizer()
 
-    # Fetch everything before writing anything, so a failure cannot leave
-    # fixtures from two different moments side by side.
+    # Fetch and convert everything before writing anything, so a failure
+    # cannot leave fixtures from two different moments side by side.
     user = fetch(token, "/1/users/me")
-    devices = fetch(token, "/1/devices")
-    appliances = fetch(token, "/1/appliances")
+    devices = [anonymizer.device(device) for device in fetch(token, "/1/devices") or []]
+    appliances = [
+        anonymizer.appliance(appliance) for appliance in fetch(token, "/1/appliances") or []
+    ]
 
     FIXTURES.mkdir(parents=True, exist_ok=True)
     write("user", {"id": "user-1", "nickname": "Test User"} if user else user)
-    write("devices", [anonymizer.device(device) for device in devices])
-    write("appliances", [anonymizer.appliance(appliance) for appliance in appliances])
+    write("devices", without_timestamps(devices))
+    write("appliances", without_timestamps(appliances))
 
 
 if __name__ == "__main__":

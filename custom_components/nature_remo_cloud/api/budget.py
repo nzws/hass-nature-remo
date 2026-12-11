@@ -59,10 +59,11 @@ class RateLimitBudget:
 
     def record(self, remaining: int | None, reset_at: datetime | None) -> None:
         """Adopt the limit state reported by a response."""
-        if remaining is None or reset_at is None:
+        if remaining is None:
             return
         self.remaining = remaining
-        self.reset_at = reset_at
+        # A count without a reset time still has to expire some day.
+        self.reset_at = reset_at or self.reset_at or self._now() + WINDOW
 
     def exhausted(self, reset_at: datetime | None) -> None:
         """Record that the server refused a request for the limit.

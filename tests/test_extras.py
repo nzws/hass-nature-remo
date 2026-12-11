@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+from datetime import time
 from typing import Any
 
 import pytest
@@ -373,6 +374,57 @@ async def test_time_that_failed_to_send_is_not_kept(
     aioclient_mock.post(AIRCON_URL, json=aircon(extra={"new_sleep": "off"}))
     await call(hass, "switch", "turn_off", NIGHT)
     assert state(hass, NIGHT_TIME) == "07:00:00"
+
+
+async def test_failed_time_change_keeps_a_time_polled_meanwhile(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A poll that learns a newer time while the command waits must not be undone."""
+    entry = await setup(hass, aioclient_mock, aircon(extra={"new_sleep": "07:00"}))
+    release = asyncio.Event()
+    started = asyncio.Event()
+
+    async def slow_devices(method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        started.set()
+        await release.wait()
+        return AiohttpClientMockResponse(method, url, json=load_fixture("devices"))
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DEVICES_URL, side_effect=slow_devices)
+    aioclient_mock.get(f"{BASE}/1/appliances", json=[aircon(extra={"new_sleep": "09:00"})])
+    aioclient_mock.post(AIRCON_URL, status=400, json={"message": "bad"})
+
+    poll = hass.async_create_task(entry.runtime_data.async_refresh())
+    await started.wait()
+    change = hass.async_create_task(call(hass, "time", "set_value", NIGHT_TIME, time="08:00:00"))
+    await asyncio.sleep(0)
+    release.set()
+    await poll
+    with pytest.raises(HomeAssistantError):
+        await change
+
+    assert entry.runtime_data.extra_time("appliance-ac-1", "new_sleep") == time(9, 0)
+
+
+async def test_cancelled_time_change_is_not_kept(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await setup(hass, aioclient_mock, aircon(extra={"new_sleep": "07:00"}))
+    started = asyncio.Event()
+
+    async def hang(method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        started.set()
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    aioclient_mock.post(AIRCON_URL, side_effect=hang)
+    change = hass.async_create_task(call(hass, "time", "set_value", NIGHT_TIME, time="08:00:00"))
+    await started.wait()
+    change.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await change
+
+    assert entry.runtime_data.extra_time("appliance-ac-1", "new_sleep") == time(7, 0)
 
 
 async def test_description_is_exposed(

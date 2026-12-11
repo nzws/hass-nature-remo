@@ -60,17 +60,30 @@ class SignalButton(ApplianceEntity[ApplianceBase], ButtonEntity):
         super().__init__(coordinator, appliance_id, "signal", ApplianceBase)
         self._signal_id = signal.id
         self._attr_unique_id = f"{signal.id}_signal"
-        self._attr_name = signal.name or "Signal"
+        self._last_name = signal.name
+
+    @property
+    def _signal(self) -> Signal | None:
+        appliance = self.appliance
+        return next(
+            (signal for signal in appliance.signals if signal.id == self._signal_id)
+            if appliance
+            else iter(()),
+            None,
+        )
+
+    @property
+    def name(self) -> str:
+        """Return the signal's current name, so a rename in the app shows up."""
+        signal = self._signal
+        if signal is not None:
+            self._last_name = signal.name
+        return self._last_name or "Signal"
 
     @property
     def available(self) -> bool:
         """Return whether the appliance still has the signal."""
-        appliance = self.appliance
-        return (
-            super().available
-            and appliance is not None
-            and any(signal.id == self._signal_id for signal in appliance.signals)
-        )
+        return super().available and self._signal is not None
 
     async def async_press(self) -> None:
         """Send the signal."""
