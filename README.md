@@ -145,3 +145,7 @@ Unit tests run against the Home Assistant version pinned by
 real account. `scripts/probe_writes.py` checks how the API handles writes. It
 sends real infrared signals to the first air conditioner of the account, so
 run it only when that is acceptable. Both read `NATURE_REMO_TOKEN` from `.env`.
+
+## License
+
+[MIT](LICENSE)
