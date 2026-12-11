@@ -91,8 +91,13 @@ or change another function. The Nature API would otherwise turn it off with
 every other setting it receives, so the integration sends the active functions
 along with each change.
 
-Changing to another mode or turning the unit off ends the active functions.
-They are not turned back on automatically afterwards.
+Functions with several options, such as humidify, are remembered per mode.
+When you turn the unit on again, or return to a mode, the option that was last
+active in that mode is turned back on. This survives a Home Assistant restart.
+To stop a function from coming back, set it to off while the unit is running.
+
+On/off and time functions, such as powerful and night set mode, end when the
+unit stops or changes mode and are not turned back on.
 
 ## Request limit
 

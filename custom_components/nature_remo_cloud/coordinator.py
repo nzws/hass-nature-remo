@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import time, timedelta
 from enum import Enum, auto
@@ -11,6 +11,7 @@ from types import MappingProxyType
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -26,6 +27,7 @@ from .api.errors import (
 from .api.models import (
     AirConAppliance,
     Appliance,
+    ChoiceExtra,
     LightAppliance,
     MalformedAppliance,
     RemoDevice,
@@ -37,6 +39,8 @@ _LOGGER = logging.getLogger(__name__)
 
 POLL_INTERVAL = timedelta(seconds=60)
 POLL_REQUESTS = 2
+STORAGE_VERSION = 1
+OFF_VALUE = "off"
 
 
 class ConnectionState(Enum):
@@ -55,26 +59,51 @@ class Snapshot:
     appliances: Mapping[str, Appliance]
 
 
-def carry_active_extras(appliance: AirConAppliance, change: AirConChange) -> AirConChange:
-    """Name the functions that are on in a change that would otherwise clear them.
+type ChoiceMemory = dict[str, dict[str, dict[str, str]]]
+"""Choice extras last seen on, by appliance id, then mode, then extra id."""
 
-    The API turns off every vendor-specific function a write does not name.
-    Without this, adjusting the temperature would silently end humidifying.
-    A change to another mode or to power-off is left alone: the function may
-    not exist there, and stopping the unit is meant to stop it.
+
+def active_choices(appliance: AirConAppliance) -> dict[str, str]:
+    """Return the multi-option functions that are on."""
+    choice_ids = {extra.id for extra in appliance.extras if isinstance(extra, ChoiceExtra)}
+    return {
+        extra_id: value
+        for extra_id, value in appliance.settings.extras.items()
+        if value != OFF_VALUE and extra_id in choice_ids
+    }
+
+
+def extras_to_add(
+    appliance: AirConAppliance, change: AirConChange, remembered: Mapping[str, Mapping[str, str]]
+) -> tuple[dict[str, str], bool]:
+    """Return the functions to name in a change, and whether they are a restore.
+
+    The API turns off every vendor-specific function a write does not name,
+    and forgets them when the unit stops or changes mode.
+
+    - A change that keeps the unit running in the same mode carries the
+      functions that are on, so adjusting the temperature does not end
+      humidifying.
+    - A change that starts the unit or enters another mode restores the
+      multi-option functions last on in that mode. On/off and time functions
+      are momentary boosts and timers, so they are not brought back.
+    - Power-off adds nothing.
     """
     settings = appliance.settings
-    if not settings.power_on or change.power_on is False:
-        return change
-    if change.mode is not None and change.mode != settings.mode:
-        return change
+    if change.power_on is False:
+        return {}, False
+    target_mode = change.mode or settings.mode
+    starting = not settings.power_on and change.power_on is True
+    if starting or target_mode != settings.mode:
+        return dict(remembered.get(target_mode, {})), True
+    if not settings.power_on:
+        return {}, False
     available = {extra.id for extra in appliance.extras if extra.available}
-    active = {
+    return {
         extra_id: value
         for extra_id, value in settings.extras.items()
-        if value != "off" and extra_id in available
-    }
-    return replace(change, extras={**active, **change.extras})
+        if value != OFF_VALUE and extra_id in available
+    }, False
 
 
 type NatureRemoConfigEntry = ConfigEntry[NatureRemoCoordinator]
@@ -107,6 +136,31 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
         # Times chosen for time extras while they are off, keyed by appliance and extra id.
         self.extra_times: dict[tuple[str, str], time] = {}
         self._lock = asyncio.Lock()
+        self._choices: ChoiceMemory = {}
+        self._store: Store[ChoiceMemory] = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
+        )
+
+    async def async_load_memory(self) -> None:
+        """Load the remembered functions. Call once before the first refresh."""
+        self._choices = await self._store.async_load() or {}
+
+    async def _remember(self, appliances: Iterable[Appliance]) -> None:
+        """Record the multi-option functions of every running air conditioner.
+
+        A stopped unit reports none, so it is skipped and keeps what it had.
+        """
+        changed = False
+        for appliance in appliances:
+            if not isinstance(appliance, AirConAppliance) or not appliance.settings.power_on:
+                continue
+            modes = self._choices.setdefault(appliance.id, {})
+            active = active_choices(appliance)
+            if modes.get(appliance.settings.mode) != active:
+                modes[appliance.settings.mode] = active
+                changed = True
+        if changed:
+            await self._store.async_save(self._choices)
 
     async def _async_update_data(self) -> Snapshot:
         async with self._lock:
@@ -136,6 +190,7 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
                 self._set_state(ConnectionState.UNREACHABLE)
                 raise UpdateFailed(str(err)) from err
 
+            await self._remember(appliances)
             self.connection_state = ConnectionState.OK
             return Snapshot(
                 devices=MappingProxyType({device.id: device for device in devices}),
@@ -148,12 +203,25 @@ class NatureRemoCoordinator(DataUpdateCoordinator[Snapshot]):
         """Send air conditioner settings built from the current state."""
         async with self._lock:
             appliance = self._appliance(appliance_id, AirConAppliance)
-            change = build(appliance)
-            if not change.form():
+            requested = build(appliance)
+            if not requested.form():
                 return
-            change = carry_active_extras(appliance, change)
-            updated = await self._send(lambda: self.client.update_aircon(appliance_id, change))
+            added, restoring = extras_to_add(
+                appliance, requested, self._choices.get(appliance_id, {})
+            )
+            change = replace(requested, extras={**added, **requested.extras})
+            try:
+                updated = await self._send(lambda: self.client.update_aircon(appliance_id, change))
+            except HomeAssistantError as err:
+                # A restored function is a convenience. If the API refuses it,
+                # the request the user actually made must still go through.
+                if not (restoring and added and err.translation_key == "request_rejected"):
+                    raise
+                updated = await self._send(
+                    lambda: self.client.update_aircon(appliance_id, requested)
+                )
             self._publish(updated)
+            await self._remember([updated])
 
     async def async_send_light(
         self, appliance_id: str, resolve: Callable[[LightAppliance], str]

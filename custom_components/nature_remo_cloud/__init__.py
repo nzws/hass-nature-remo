@@ -4,12 +4,13 @@ from homeassistant.const import CONF_ACCESS_TOKEN, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .api.budget import RateLimitBudget
 from .api.client import NatureRemoClient
 from .const import DOMAIN, MANUFACTURER
-from .coordinator import NatureRemoConfigEntry, NatureRemoCoordinator
+from .coordinator import STORAGE_VERSION, NatureRemoConfigEntry, NatureRemoCoordinator
 
 PLATFORMS: list[Platform] = [
     Platform.BUTTON,
@@ -31,6 +32,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NatureRemoConfigEntry) -
         RateLimitBudget(dt_util.utcnow),
     )
     coordinator = NatureRemoCoordinator(hass, entry, client)
+    await coordinator.async_load_memory()
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
 
@@ -69,3 +71,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: NatureRemoConfigEntry) -
 async def async_unload_entry(hass: HomeAssistant, entry: NatureRemoConfigEntry) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: NatureRemoConfigEntry) -> None:
+    """Delete what the integration stored for a removed config entry."""
+    await Store[dict[str, object]](
+        hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
+    ).async_remove()

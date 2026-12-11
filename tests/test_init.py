@@ -1,7 +1,9 @@
 """Tests for integration setup."""
 
+import copy
 import json
 from pathlib import Path
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_ACCESS_TOKEN
@@ -10,7 +12,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.nature_remo_cloud.const import DOMAIN
-from tests.conftest import DEVICES_URL, mock_api, setup_integration
+from tests.conftest import DEVICES_URL, load_fixture, mock_api, setup_integration
 
 MANIFEST = (
     Path(__file__).parent.parent / "custom_components" / "nature_remo_cloud" / "manifest.json"
@@ -74,3 +76,18 @@ async def test_setup_unreachable_retries(
     await hass.async_block_till_done()
 
     assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_removing_the_entry_deletes_stored_functions(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, hass_storage: dict[str, Any]
+) -> None:
+    appliances = copy.deepcopy(load_fixture("appliances"))
+    appliances[0]["settings"]["extra"] = {"humid": "continuous"}
+    entry = await setup_integration(hass, aioclient_mock, appliances=appliances)
+    key = f"{DOMAIN}.{entry.entry_id}"
+    assert hass_storage[key]["data"] == {"appliance-ac-1": {"warm": {"humid": "continuous"}}}
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert key not in hass_storage

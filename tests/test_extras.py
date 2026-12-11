@@ -395,3 +395,147 @@ async def test_switch_toggle_twice_during_poll_sends_on_then_off(
     await asyncio.gather(poll, first, second)
 
     assert sent(aioclient_mock) == [{"extra.powerful": "on"}, {"extra.powerful": "off"}]
+
+
+CLIMATE = "climate.ac_appliance_1"
+OFF_WITH_DEFAULTS: dict[str, Any] = {"button": "power-off", "extra": {"autoclean": "on"}}
+
+
+async def climate(hass: HomeAssistant, service: str, **data: Any) -> None:
+    await hass.services.async_call(
+        "climate", service, {"entity_id": CLIMATE, **data}, blocking=True
+    )
+
+
+async def answer_next(mock: AiohttpClientMocker, raw: dict[str, Any]) -> None:
+    mock.clear_requests()
+    mock.post(AIRCON_URL, json=raw)
+
+
+async def test_turning_on_restores_the_choice_that_was_active(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon(extra={"humid": "continuous", "hotwind": "on"}))
+    await answer_next(aioclient_mock, aircon(**OFF_WITH_DEFAULTS))
+    await climate(hass, "turn_off")
+
+    await answer_next(aioclient_mock, aircon(extra={"humid": "continuous"}))
+    await climate(hass, "turn_on")
+
+    assert sent(aioclient_mock)[-1] == {"button": "", "extra.humid": "continuous"}
+    assert state(hass, HUMIDIFY) == "Continuous"
+
+
+async def test_choice_turned_off_before_power_off_is_not_restored(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon(extra={"humid": "continuous"}))
+    await answer_next(aioclient_mock, aircon(extra={"humid": "off"}))
+    await call(hass, "select", "select_option", HUMIDIFY, option="Off")
+    await answer_next(aioclient_mock, aircon(**OFF_WITH_DEFAULTS))
+    await climate(hass, "turn_off")
+
+    await answer_next(aioclient_mock, aircon())
+    await climate(hass, "turn_on")
+
+    assert sent(aioclient_mock)[-1] == {"button": ""}
+
+
+async def test_unit_turned_off_elsewhere_still_restores(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await setup(hass, aioclient_mock, aircon(extra={"humid": "45%"}))
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DEVICES_URL, json=load_fixture("devices"))
+    aioclient_mock.get(f"{BASE}/1/appliances", json=[aircon(**OFF_WITH_DEFAULTS)])
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"humid": "45%"}))
+    await climate(hass, "turn_on")
+
+    assert sent(aioclient_mock)[-1] == {"button": "", "extra.humid": "45%"}
+
+
+async def test_returning_to_a_mode_restores_its_choice(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon(extra={"humid": "continuous"}))
+    cool = aircon(
+        mode="cool", temp="26", extra={"dehumid": "55%"}, availability={"dehumid": "available"}
+    )
+    await answer_next(aioclient_mock, cool)
+    await climate(hass, "set_hvac_mode", hvac_mode="cool")
+    assert sent(aioclient_mock)[-1] == {"operation_mode": "cool", "button": ""}
+
+    await answer_next(aioclient_mock, aircon(extra={"humid": "continuous"}))
+    await climate(hass, "set_hvac_mode", hvac_mode="heat")
+    assert sent(aioclient_mock)[-1] == {
+        "operation_mode": "warm",
+        "button": "",
+        "extra.humid": "continuous",
+    }
+
+    await answer_next(aioclient_mock, cool)
+    await climate(hass, "set_hvac_mode", hvac_mode="cool")
+    assert sent(aioclient_mock)[-1] == {
+        "operation_mode": "cool",
+        "button": "",
+        "extra.dehumid": "55%",
+    }
+
+
+async def test_on_off_functions_are_not_restored(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon(extra={"powerful": "on", "new_sleep": "07:00"}))
+    await answer_next(aioclient_mock, aircon(**OFF_WITH_DEFAULTS))
+    await climate(hass, "turn_off")
+
+    await answer_next(aioclient_mock, aircon())
+    await climate(hass, "turn_on")
+
+    assert sent(aioclient_mock)[-1] == {"button": ""}
+
+
+async def test_restore_survives_a_restart(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await setup(hass, aioclient_mock, aircon(extra={"humid": "50%"}))
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DEVICES_URL, json=load_fixture("devices"))
+    aioclient_mock.get(f"{BASE}/1/appliances", json=[aircon(**OFF_WITH_DEFAULTS)])
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    aioclient_mock.post(AIRCON_URL, json=aircon(extra={"humid": "50%"}))
+    await climate(hass, "turn_on")
+
+    assert sent(aioclient_mock)[-1] == {"button": "", "extra.humid": "50%"}
+
+
+async def test_rejected_restore_is_retried_without_it(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await setup(hass, aioclient_mock, aircon(extra={"humid": "continuous"}))
+    await answer_next(aioclient_mock, aircon(**OFF_WITH_DEFAULTS))
+    await climate(hass, "turn_off")
+
+    async def reject_extras(method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        if "extra.humid" in data:
+            return AiohttpClientMockResponse(method, url, status=400, json={"message": "no"})
+        return AiohttpClientMockResponse(method, url, json=aircon())
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(AIRCON_URL, side_effect=reject_extras)
+    await climate(hass, "turn_on")
+
+    assert sent(aioclient_mock)[-2:] == [
+        {"button": "", "extra.humid": "continuous"},
+        {"button": ""},
+    ]
+    found = hass.states.get(CLIMATE)
+    assert found is not None
+    assert found.state == "heat"

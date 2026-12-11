@@ -427,9 +427,19 @@ conditioner device, named with the API's `text` and described by its
   the same mode. Adjusting the temperature, fan or swing, or changing
   another extra, therefore leaves them on. An explicit value in the command
   wins, so turning an extra off still works.
-- A change to another mode or to power-off carries nothing: the extra may
-  not exist in the other mode, and stopping the unit is meant to stop it.
-  After that the entities show what the API reports.
+- Power-off carries nothing: stopping the unit is meant to stop it.
+- A change that starts the unit, or enters another mode, restores the
+  multi-option extras (`ChoiceExtra`, such as humidify and dehumidify) that
+  were last on in the destination mode. The owner asked for this: the API
+  forgets them when the unit stops. On/off and time extras are momentary
+  boosts and timers and are not restored.
+- The coordinator records the active multi-option extras per appliance and
+  mode whenever a snapshot shows the unit running, and persists them with
+  Home Assistant's storage helper so a restart does not lose them. A
+  stopped unit is skipped and keeps what it had. Removing the config entry
+  deletes the stored data.
+- If the API rejects a request that includes restored extras, the request
+  is sent once more without them, so the user's own command still succeeds.
 - Well-known ids (`powerful`, `humid`, `dehumid`, `hotwind`, `autoclean`,
   `new_sleep`) get translated names and icons. Unknown ids fall back to the
   API's `text`.
